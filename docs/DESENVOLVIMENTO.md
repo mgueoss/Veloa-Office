@@ -2,14 +2,14 @@
 
 ## Repositório e histórico
 
-O destino privado é `mgueoss/veloa-office`. A tag `v0.1.0` preserva o código, a documentação e as evidências da entrega Foundation original. Os três ZIPs dessa entrega também permanecem no workspace. O DevKit original está em [docs/devkits/v0.1.0](devkits/v0.1.0/README.md). Mantenha novos DevKits em diretórios próprios e registre as decisões permanentes no AGENTS.md da raiz.
+O repositório público é `mgueoss/Veloa-Office`. A tag `v0.1.0` preserva o código, a documentação e as evidências da entrega Foundation original. Os três ZIPs dessa entrega também permanecem no workspace. O DevKit original está em [docs/devkits/v0.1.0](devkits/v0.1.0/README.md). Mantenha novos DevKits em diretórios próprios e registre as decisões permanentes no AGENTS.md da raiz.
 
-Trabalhe em uma branch por mudança, abra PR para `main` e confira os dois jobs de CI. Mantenha a branch principal protegida quando os controles do plano GitHub estiverem disponíveis. O workflow envia os instaladores à aba Artifacts da execução, com retenção de 30 dias. Permissões para ler o repositório privado são necessárias para baixá-los.
+Trabalhe em uma branch por mudança, abra PR para `main` e confira os dois jobs de CI. Mantenha a branch principal protegida quando os controles do plano GitHub estiverem disponíveis. O workflow envia os instaladores à aba Artifacts da execução, com retenção de 30 dias. Entre no GitHub para baixar os artefatos.
 
 ## Codex Cloud
 
-1. Em Settings → Plugins, confira se a integração GitHub tem acesso ao repositório privado.
-2. Em Settings → Codex Cloud → Environments, crie um ambiente privado VeloaLabs, selecione `mgueoss/veloa-office` e Node.js 24. Defina o comando de setup abaixo na raiz do checkout.
+1. Em Settings → Plugins, confira se a integração GitHub tem acesso ao repositório.
+2. Em Settings → Codex Cloud → Environments, crie um ambiente privado VeloaLabs, selecione `mgueoss/Veloa-Office` e Node.js 24. Defina o comando de setup abaixo na raiz do checkout.
 3. Permita que o setup acesse o registro npm. Caso o executor não traga Chromium, autorize também os hosts de download do Playwright. O script usa o Chromium do sistema se disponível e instala o navegador do Playwright no perfil caso contrário. Em uma imagem Linux sem bibliotecas do navegador, o mantenedor pode provisioná-las na configuração da imagem ou executar `pnpm exec playwright install --with-deps chromium` com as permissões do ambiente.
 4. Aplique ao chat de setup e depois salve para chats futuros. Em uma tarefa nova, confira a branch e rode `pnpm test`. Nenhum segredo é necessário para os testes web.
 
