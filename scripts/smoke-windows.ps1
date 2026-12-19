@@ -99,7 +99,11 @@ function Select-OfficeBackup([string]$Path) {
     Start-Sleep -Milliseconds 500
     [System.Windows.Forms.Clipboard]::SetText((Resolve-Path $Path).Path)
     if ([OfficeWindow]::GetForegroundWindow() -ne $handle) { throw 'Seletor perdeu o foco' }
-    [System.Windows.Forms.SendKeys]::SendWait('^a^v{ENTER}')
+    foreach ($key in @('^a', '^v', '{ENTER}')) {
+        if ([OfficeWindow]::GetForegroundWindow() -ne $handle) { throw 'Seletor perdeu o foco' }
+        [System.Windows.Forms.SendKeys]::SendWait($key)
+        Start-Sleep -Milliseconds 150
+    }
     Start-Sleep -Seconds 1
 }
 function Test-OfficeProcesses {
