@@ -1,4 +1,4 @@
-name: Veloa Office CI
+name: Veloa Office Native CI
 on:
   push:
   pull_request:
@@ -78,7 +78,12 @@ jobs:
             src-tauri/target/release/deps
             src-tauri/target/release/build
             src-tauri/target/release/.fingerprint
-      - run: ./scripts/windows.ps1
+      - name: Compilar e empacotar NSIS
+        run: ./scripts/windows.ps1
+        shell: pwsh
+      - name: Instalar as variantes e testar WebView2
+        run: ./scripts/test-install.ps1
+        timeout-minutes: 9
         shell: pwsh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
