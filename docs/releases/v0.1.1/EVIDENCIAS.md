@@ -15,9 +15,9 @@ Os arquivos [Web](../../../tests/web-v1.json) e [Electron](../../../tests/electr
 
 ## CI e artefatos
 
-Abra [as execuções da branch](https://github.com/mgueoss/Veloa-Office/actions/workflows/ci.yml?query=branch%3Afeature%2Fnative-0.1.1). O primeiro [job Windows](https://github.com/mgueoss/Veloa-Office/actions/runs/50516934587/job/155873435606) falhou por versão de Rust. Os [jobs seguintes](https://github.com/mgueoss/Veloa-Office/actions/runs/50517140000) ainda usavam o SQLite anterior à correção. Descarte os binários dessas execuções para uso final.
+Veja o [PR #1](https://github.com/mgueoss/Veloa-Office/pull/1). Abra [as execuções da branch](https://github.com/mgueoss/Veloa-Office/actions/workflows/ci.yml?query=branch%3Afeature%2Fnative-0.1.1). O primeiro [job Windows](https://github.com/mgueoss/Veloa-Office/actions/runs/50516934587/job/155873435606) falhou por versão de Rust. Os [jobs seguintes](https://github.com/mgueoss/Veloa-Office/actions/runs/50517140000) ainda usavam o SQLite anterior à correção. Os dois instaladores dessa execução instalaram PE x64, mas o conector de teste expirou sem identificar a página do WebView2. Descarte esses binários para uso final.
 
-Use o SHA da aba Checks do PR para selecionar o artefato `veloa-office-windows-x64-<SHA>`. É preciso entrar no GitHub, abrir a execução e baixar o ZIP em Artifacts. A retenção configurada é de 30 dias. O pacote de uma execução bem-sucedida contém o executável x64, os instaladores compacto e offline, `manifest.json` com data, ferramentas, tamanhos e commit, `SHA256SUMS.txt` e capturas do WebView2 em `screens/`. A CI não assina os binários nem cria release. Confira o resultado do job antes do uso.
+Use o SHA da aba Checks do PR para selecionar o artefato `veloa-office-windows-x64-<SHA>`. É preciso entrar no GitHub, abrir a execução e baixar o ZIP em Artifacts. A retenção configurada é de 30 dias. O pacote de uma execução bem-sucedida contém o executável x64, os instaladores compacto e offline, `manifest.json` com data, ferramentas, tamanhos e commit e `SHA256SUMS.txt`. O job de teste envia capturas do WebView2 no artefato separado `telas-windows-<SHA>`. A CI não assina os binários nem cria release. Confira o resultado do job antes do uso.
 
 ## Dependências e segurança
 

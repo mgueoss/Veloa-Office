@@ -4,8 +4,12 @@ $base = "release/Veloa-Office-$version-x64"
 New-Item release -ItemType Directory -Force | Out-Null
 $target = "src-tauri/target/release"
 foreach ($variant in "compacto","offline") {
-    $script = if ($variant -eq "compacto") { "build:windows" } else { "build:offline" }
-    pnpm run $script
+    if ($variant -eq "compacto") {
+        pnpm run build:windows
+    } else {
+        # Apenas a instalação do runtime difere. Empacote o mesmo PE.
+        pnpm exec tauri bundle --config src-tauri/offline.json --bundles nsis
+    }
     if ($LASTEXITCODE) { throw "Erro no build $variant" }
     $nsis = @(Get-ChildItem "$target/bundle/nsis/*-setup.exe")
     if ($nsis.Count -ne 1) { throw "Esperado um único instalador" }

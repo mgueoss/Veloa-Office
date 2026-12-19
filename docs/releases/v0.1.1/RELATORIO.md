@@ -1,6 +1,6 @@
 # Native 0.1.1 · matriz de revisão
 
-**Candidata em validação.** A aceitação e qualquer release dependem de Miguel. Os estados aqui registram a execução identificada. Para commits posteriores, confira os três jobs do SHA na aba Checks do PR e o manifesto do artefato correspondente.
+**Candidata em validação.** A aceitação e qualquer release dependem de Miguel. Os estados aqui registram a execução identificada. Para commits posteriores, confira os quatro jobs do SHA na aba Checks do PR e o manifesto do artefato correspondente.
 
 ## Base, código e método
 
@@ -42,7 +42,7 @@ A01–A05 e A19 cobrem Home, criação, formatação, recarga, navegação e rot
 | N23 | BLOCKED | [Protocolo e medições Web](BENCHMARKS.md). Faltam as amostras pareadas no Windows. |
 | N24 | BLOCKED | Conferir Web, SQLite e Windows do SHA candidato no PR. |
 | N25 | BLOCKED | Fonte, guias, changelog e capturas Web disponíveis. Acompanhar manifesto e capturas Windows da candidata em Actions. |
-| N26 | BLOCKED | Branch sem merge, publicação de release ou tag. Confirmar link do PR e revisão do diff. |
+| N26 | PASS | [PR #1 em rascunho](https://github.com/mgueoss/Veloa-Office/pull/1), diff revisado sem credenciais, dados de uso pessoal, merge, release ou tag. Revisão do proprietário pendente. |
 
 ## Validação adicional em Windows 11
 
