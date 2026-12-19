@@ -35,7 +35,7 @@ pnpm preview --host 127.0.0.1 --strictPort
 
 **Use sempre o mesmo endereço, porta e perfil para reencontrar os dados.** A porta do modo de desenvolvimento é diferente da de produção. Todos os caminhos de uma mesma origem compartilham IndexedDB. Em hospedagem estática, sirva dist em HTTPS com barra final na URL e mantenha os arquivos juntos. As rotas usam hash, por exemplo `/#/home`. Nenhuma publicação é necessária.
 
-## Roteiro para Miguel
+## Roteiro
 
 1. Abra a Home. Clique em Novo documento, nomeie o texto e teste Ctrl/Cmd+B, I e U, títulos e listas. No celular, toque nas reticências para mais opções.
 2. Aguarde “Salvo neste dispositivo”. Feche e reabra o navegador. Confira o texto em Recentes. Conteúdo ainda em “Salvando…” pode se perder se o processo for encerrado à força.
