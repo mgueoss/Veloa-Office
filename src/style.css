@@ -875,3 +875,82 @@ form select,
     box-shadow: inset 0 -2px var(--focus);
   }
 }
+.page-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.page-form .wide,
+.page-form p {
+  grid-column: 1/-1;
+}
+.page-form select,
+.page-form input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  padding: 7px;
+  border-radius: 7px;
+  margin-top: 4px;
+  background: var(--bg);
+}
+.page-form label {
+  font-size: 13px;
+}
+.tiptap [data-break="page"]::before {
+  display: block;
+  content: "Quebra de página";
+  font: 12px Inter;
+  color: var(--muted);
+  border-top: 1px dashed var(--line);
+  padding: 6px 0;
+}
+.preview {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.preview header {
+  gap: 16px;
+  padding: 10px 18px;
+  display: flex;
+  align-items: center;
+  background: var(--paper);
+}
+.preview header select {
+  margin-left: auto;
+}
+.sheets {
+  overflow: auto;
+  padding: 24px;
+  flex: 1;
+}
+.sheet {
+  display: block;
+  max-width: none;
+  margin: 0 auto 20px;
+  background: white;
+  box-shadow: 0 2px 14px #14162d20;
+}
+@media print {
+  .preview header,
+  .tiptap [data-break="page"]::before {
+    display: none;
+  }
+  .preview,
+  .sheets {
+    display: block;
+    overflow: visible;
+    height: auto;
+    padding: 0;
+    zoom: 1 !important;
+  }
+  .sheet {
+    margin: 0;
+    box-shadow: none;
+    break-after: page;
+  }
+  .sheet:last-child {
+    break-after: auto;
+  }
+}

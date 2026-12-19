@@ -47,3 +47,33 @@ it("recusa ZIP e XML hostis", async () => {
   view.setUint32(22, 1, true);
   await expect(importDocx(new Blob([raw]))).rejects.toThrow();
 });
+it("preserva Carta, margens, campos, quebra e tachado", async () => {
+  const page = {
+    version: 2,
+    paper: "LETTER",
+    landscape: true,
+    top: 30,
+    left: 30,
+    right: 20,
+    bottom: 20,
+    header: "Ciência & arte",
+    footer: "Amostra",
+    numbered: true,
+  };
+  const doc = {
+    type: "doc",
+    attrs: { page },
+    content: [
+      { type: "paragraph" },
+      {
+        type: "paragraph",
+        attrs: { breakBefore: true },
+        content: [{ type: "text", text: "Olá", marks: [{ type: "strike" }] }],
+      },
+    ],
+  };
+  const copy = (await importDocx(renderDocx(doc))).data;
+  checkDoc(copy);
+  expect(copy.attrs.page).toEqual(page);
+  expect(copy.content[1]).toMatchObject(doc.content[1]);
+});

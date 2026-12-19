@@ -3,6 +3,8 @@ import {
   Undo2,
   Redo2,
   Bold,
+  Strikethrough,
+  BetweenHorizontalStart,
   Italic,
   Underline,
   List,
@@ -25,6 +27,8 @@ export default function Toolbar({ editor: e }: { editor: Editor }) {
       heading: a.getAttributes("heading").level ?? 0,
       b: a.isActive("bold"),
       i: a.isActive("italic"),
+      strike: a.isActive("strike"),
+      breakBefore: !!a.state.selection.$from.parent.attrs.breakBefore,
       u: a.isActive("underline"),
       ol: a.isActive("orderedList"),
       ul: a.isActive("bulletList"),
@@ -117,6 +121,23 @@ export default function Toolbar({ editor: e }: { editor: Editor }) {
           s.ol,
         )}
         <i />
+        {tool(
+          "Tachado",
+          Strikethrough,
+          () => cmd().toggleStrike().run(),
+          s.strike,
+        )}
+        {tool(
+          "Quebra antes do parágrafo",
+          BetweenHorizontalStart,
+          () =>
+            cmd()
+              .updateAttributes(s.heading ? "heading" : "paragraph", {
+                breakBefore: !s.breakBefore,
+              })
+              .run(),
+          s.breakBefore,
+        )}
         {tool("Limpar formatação", RemoveFormatting, () =>
           cmd().unsetAllMarks().clearNodes().unsetTextAlign().run(),
         )}

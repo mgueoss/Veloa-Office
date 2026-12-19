@@ -1,3 +1,4 @@
+import { defaultPage } from "./page";
 import { SaxesParser } from "saxes";
 import type { JSONContent } from "@tiptap/core";
 import { readPackage, safePath } from "./package";
@@ -11,6 +12,10 @@ function valid(condition: unknown): asserts condition {
 }
 export async function importDocx(file: Blob) {
   const parts = await readPackage(file);
+  const page = { ...defaultPage, numbered: false };
+  const bands = new Map<string, { text: string; fields: string[] }>();
+  const targets = new Map<string, string>();
+  const refs = new Map<string, string>();
   const warnings = new Map<string, number>();
   function warn(s: string) {
     warnings.set(s, (warnings.get(s) ?? 0) + 1);
@@ -26,6 +31,10 @@ export async function importDocx(file: Blob) {
       warn("Imagens omitidas");
       continue;
     }
+    const band = /^word\/(header|footer)\d+\.xml$/.test(path)
+      ? { text: "", fields: [] as string[] }
+      : null;
+    if (band) bands.set(path, band);
     const xml = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     valid(
       !/<!DOCTYPE|<!ENTITY|macroEnabled|vbaProject|oleObject|activeX/i.test(
@@ -95,6 +104,8 @@ export async function importDocx(file: Blob) {
               safePath(target),
           );
           ids.add(id);
+          if (path === "word/_rels/document.xml.rels")
+            targets.set(id, base + target);
           valid(parts.has(base + target));
           if (type === office + "officeDocument") {
             valid(
@@ -106,6 +117,8 @@ export async function importDocx(file: Blob) {
           }
         }
       }
+      if (band && tag.uri === word && name === "fldSimple")
+        band.fields.push(attr("instr", word).trim());
       if (path !== "word/document.xml") return;
       if (!parent) valid(tag.uri === word && name === "document");
       if (tag.uri !== word) {
@@ -113,7 +126,33 @@ export async function importDocx(file: Blob) {
         return;
       }
       const val = attr("val", word);
-      if (name === "body") {
+      if (name === "pgSz" && parent === "sectPr") {
+        const w = Number(attr("w", word)),
+          h = Number(attr("h", word));
+        page.landscape = w > h;
+        const short = Math.min(w, h),
+          long = Math.max(w, h);
+        if (Math.abs(short - 12240) < 5 && Math.abs(long - 15840) < 5)
+          page.paper = "LETTER";
+        else if (!(Math.abs(short - 11906) < 5 && Math.abs(long - 16838) < 5))
+          warn("Tamanho de página adaptado");
+      } else if (name === "pgMar" && parent === "sectPr") {
+        for (const k of ["top", "right", "bottom", "left"] as const) {
+          const mm = Math.round((Number(attr(k, word)) * 25.4) / 1440);
+          if (mm >= 15 && mm <= 50) page[k] = mm;
+          else warn("Margens adaptadas");
+        }
+      } else if (name === "headerReference" || name === "footerReference") {
+        refs.set(
+          name === "headerReference" ? "header" : "footer",
+          attr("id", office.slice(0, -1)),
+        );
+      } else if (name === "pageBreakBefore" && p) {
+        p.attrs = {
+          ...p.attrs,
+          breakBefore: !["0", "false", "off"].includes(val),
+        };
+      } else if (name === "body") {
         valid(!body && parent === "document");
         body = true;
       } else if (name === "p") {
@@ -134,9 +173,15 @@ export async function importDocx(file: Blob) {
       } else if (name === "r") {
         valid(parent === "p");
         marks = [];
-      } else if (parent === "rPr" && ["b", "i", "u"].includes(name)) {
+      } else if (parent === "rPr" && ["b", "i", "u", "strike"].includes(name)) {
         const type =
-          name === "b" ? "bold" : name === "i" ? "italic" : "underline";
+          name === "strike"
+            ? "strike"
+            : name === "b"
+              ? "bold"
+              : name === "i"
+                ? "italic"
+                : "underline";
         if (
           !["none", "false", "off", "0"].includes(val) &&
           !marks.some((m) => m.type === type)
@@ -171,6 +216,13 @@ export async function importDocx(file: Blob) {
         warn("Propriedades omitidas ou adaptadas");
     });
     const text = (s: string) => {
+      if (
+        band &&
+        stack.at(-1) === "t" &&
+        !band.fields.length &&
+        band.text.length <= 48
+      )
+        band.text += s;
       if (path !== "word/document.xml" || stack.at(-1) !== "t" || !s) return;
       chars += s.length;
       valid(p && chars <= 4000000);
@@ -186,12 +238,24 @@ export async function importDocx(file: Blob) {
       if (stack.pop() === "p") p = undefined;
     });
     parser.write(xml).close();
-    if (/^word\/(header|footer|comments|footnotes|endnotes)/i.test(path))
+    if (/^word\/(comments|footnotes|endnotes)/i.test(path))
       warn("Partes auxiliares omitidas");
   }
   valid(main && entry && body && content.length);
+  for (const k of ["header", "footer"] as const) {
+    const id = refs.get(k);
+    if (!id) continue;
+    const band = bands.get(targets.get(id) ?? "");
+    valid(band);
+    if (band.text.length <= 48) page[k] = band.text;
+    else warn("Texto de cabeçalho ou rodapé omitido");
+    if (k === "footer" && band.fields.join(",") === "PAGE,NUMPAGES")
+      page.numbered = true;
+    else if (band.fields.length) warn("Campos omitidos");
+    warn("Cabeçalho ou rodapé simplificado");
+  }
   return {
-    data: { type: "doc", content },
+    data: { type: "doc", attrs: { page }, content },
     warnings: Array.from(
       warnings,
       ([label, count]) => label + " (" + count + ")",

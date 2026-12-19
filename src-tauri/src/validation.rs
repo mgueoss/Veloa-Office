@@ -156,6 +156,7 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
                     }
                     true
                 }
+                ("heading" | "paragraph", "breakBefore") => value.is_boolean(),
                 ("heading", "level") => matches!(value.as_u64(), Some(1..=3)),
                 ("heading" | "paragraph", "textAlign") => {
                     value.is_null()

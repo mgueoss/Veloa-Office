@@ -1,3 +1,4 @@
+import { getPage } from "./page";
 import type { JSONContent } from "@tiptap/core";
 import { strToU8, zipSync } from "fflate";
 
@@ -11,6 +12,7 @@ function escapeXml(text: string) {
 }
 const ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const marks: Record<string, string> = {
+  strike: "<w:strike/>",
   bold: "<w:b/>",
   italic: "<w:i/>",
   underline: '<w:u w:val="single"/>',
@@ -39,6 +41,7 @@ function paragraph(node: JSONContent) {
   return (
     "<w:p><w:pPr>" +
     heading +
+    (node.attrs?.breakBefore ? "<w:pageBreakBefore/>" : "") +
     '<w:jc w:val="' +
     (alignment === "justify" ? "both" : escapeXml(alignment)) +
     '"/></w:pPr>' +
@@ -47,7 +50,15 @@ function paragraph(node: JSONContent) {
   );
 }
 export function renderDocx(document: JSONContent) {
+  const pg = getPage(document.attrs?.page);
   const body = (document.content ?? []).map(paragraph).join("");
+  const [w, h] = pg.paper === "A4" ? [11906, 16838] : [12240, 15840];
+  const twips = (mm: number) => Math.round((mm * 1440) / 25.4);
+  const section = `<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId3"/><w:pgSz w:w="${pg.landscape ? h : w}" w:h="${pg.landscape ? w : h}" w:orient="${pg.landscape ? "landscape" : "portrait"}"/><w:pgMar w:top="${twips(pg.top)}" w:right="${twips(pg.right)}" w:bottom="${twips(pg.bottom)}" w:left="${twips(pg.left)}" w:header="${twips(pg.top / 2)}" w:footer="${twips(pg.bottom / 2)}" w:gutter="0"/></w:sectPr>`;
+  const band = (tag: string, text: string, numbered = false) =>
+    strToU8(
+      `<w:${tag} xmlns:w="${ns}"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r>${numbered ? '<w:r><w:tab/></w:r><w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple><w:r><w:t> / </w:t></w:r><w:fldSimple w:instr="NUMPAGES"><w:r><w:t>1</w:t></w:r></w:fldSimple>' : ""}</w:p></w:${tag}>`,
+    );
   const styles = [1, 2, 3]
     .map(
       (level) =>
@@ -68,14 +79,20 @@ export function renderDocx(document: JSONContent) {
         type +
         '" Target="' +
         target +
-        '"/></Relationships>',
+        '"/>' +
+        (type === "styles"
+          ? '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>'
+          : "") +
+        "</Relationships>",
     );
   const files = {
     "[Content_Types].xml": strToU8(
-      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>',
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>',
     ),
     "_rels/.rels": relation("officeDocument", "word/document.xml"),
     "word/_rels/document.xml.rels": relation("styles", "styles.xml"),
+    "word/header1.xml": band("hdr", pg.header),
+    "word/footer1.xml": band("ftr", pg.footer, pg.numbered),
     "word/styles.xml": strToU8(
       '<w:styles xmlns:w="' +
         ns +
@@ -87,9 +104,10 @@ export function renderDocx(document: JSONContent) {
     "word/document.xml": strToU8(
       '<w:document xmlns:w="' +
         ns +
-        '"><w:body>' +
+        '" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>' +
         body +
-        '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>',
+        section +
+        "</w:body></w:document>",
     ),
   };
   if (

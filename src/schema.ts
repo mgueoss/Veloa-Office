@@ -9,6 +9,17 @@ export const extensions = [
     addGlobalAttributes() {
       return [
         {
+          types: ["paragraph", "heading"],
+          attributes: {
+            breakBefore: {
+              default: false,
+              parseHTML: () => false,
+              renderHTML: (a) =>
+                a.breakBefore ? { "data-break": "page" } : {},
+            },
+          },
+        },
+        {
           types: ["doc"],
           attributes: { page: { default: null, rendered: false } },
         },
@@ -29,6 +40,7 @@ export const extensions = [
 ];
 const schema = getSchema(extensions);
 const attrs = z.strictObject({
+  breakBefore: z.boolean().optional(),
   textAlign: z
     .enum(["left", "right", "center", "justify"])
     .nullable()

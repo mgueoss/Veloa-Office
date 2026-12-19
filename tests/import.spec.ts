@@ -29,3 +29,38 @@ test("DOCX externo offline, cancelamento e edição persistente", async ({
   await p.reload();
   await expect(p.locator(".tiptap")).toContainText("revisada");
 });
+test("Página persiste e imprime em Carta paisagem com conteúdo contínuo", async ({
+  page: p,
+}) => {
+  await p.goto("./");
+  await p.locator(".cards button").first().click();
+  await p.locator(".tiptap").fill("Início " + "palavra ".repeat(2000) + "fim");
+  await p.getByLabel("Configurar página").click();
+  await p.getByLabel("Papel").selectOption("LETTER");
+  await p.getByLabel("Orientação").selectOption("1");
+  await p.getByLabel("Cabeçalho").fill("Ciência");
+  await p.getByLabel("Rodapé").fill("Veloa");
+  await p.getByText("Escolar", { exact: true }).click();
+  await p.getByText("Aplicar").click();
+  await expect(p.getByText("Salvo neste dispositivo")).toBeVisible();
+  await p.reload();
+  await p.locator(".tiptap").waitFor();
+  await p.getByLabel("Imprimir ou salvar como PDF").click();
+  const sheets = p.locator(".sheet");
+  await sheets.first().waitFor({ timeout: 8000 });
+  const count = await sheets.count();
+  expect(count).toBeGreaterThan(2);
+  expect(
+    (await sheets.allTextContents()).join("").match(/palavra/g),
+  ).toHaveLength(2000);
+  for (let i = 0; i < count; i++) {
+    await expect(sheets.nth(i)).toContainText("Ciência");
+    await expect(sheets.nth(i)).toContainText("Veloa");
+    await expect(sheets.nth(i)).toContainText(i + 1 + " / " + count);
+  }
+  await p.screenshot({ path: "evidencias/previa.png" });
+  await p.getByLabel("Zoom").selectOption("50");
+  await p.pdf({ preferCSSPageSize: true, path: "evidencias/carta.pdf" });
+  await p.getByText("Voltar à edição").click();
+  await expect(p.locator(".tiptap")).toBeVisible();
+});

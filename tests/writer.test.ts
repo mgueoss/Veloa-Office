@@ -37,7 +37,7 @@ it("compõe um parágrafo longo e uma tabela multipágina", async () => {
   const rows = Array.from({ length: 100 }, (_, i) => ({
     type: "tableRow",
     content: ["Linha " + i, "Valor " + i].map((s) => ({
-      type: "tableCell",
+      type: i === 0 ? "tableHeader" : "tableCell",
       content: [paragraph(s)],
     })),
   }));
