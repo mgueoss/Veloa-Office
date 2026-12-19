@@ -1,5 +1,8 @@
 {
   "bundle": {
-    "windows": { "webviewInstallMode": { "type": "offlineInstaller" } }
+    "windows": {
+      "nsis": { "compression": "zlib" },
+      "webviewInstallMode": { "type": "offlineInstaller" }
+    }
   }
 }

@@ -4,7 +4,7 @@
 
 O repositório público é `mgueoss/Veloa-Office`. A tag `v0.1.0` preserva o código, a documentação e as evidências da entrega Foundation original. Os três ZIPs dessa entrega também permanecem no workspace. O DevKit original está em [docs/devkits/v0.1.0](devkits/v0.1.0/README.md). Mantenha novos DevKits em diretórios próprios e registre as decisões permanentes no AGENTS.md da raiz.
 
-Trabalhe em uma branch por mudança, abra PR para `main` e confira os três jobs de CI. Mantenha a branch principal protegida quando os controles do plano GitHub estiverem disponíveis. O workflow envia os instaladores à aba Artifacts da execução, com retenção de 30 dias. Entre no GitHub para baixar os artefatos.
+Trabalhe em uma branch por mudança, abra PR para `main` e confira os quatro jobs de CI. Mantenha a branch principal protegida quando os controles do plano GitHub estiverem disponíveis. O workflow envia os instaladores à aba Artifacts da execução, com retenção de 30 dias. Entre no GitHub para baixar os artefatos.
 
 ## Codex Cloud
 
@@ -44,6 +44,6 @@ pnpm install --frozen-lockfile
 
 O script guarda o executável e a cópia compacta antes do segundo empacotamento NSIS com `src-tauri/offline.json`. A pasta `release/` contém os arquivos versionados, tamanhos, manifesto e SHA-256. O build baixa ferramentas e runtime. A distribuição usa os assets de `dist-native/` integrados ao executável e o protocolo interno Tauri, sem servidor de conteúdo ou service worker. A variante compacta usa `skip` e depende de WebView2 já provisionado.
 
-A CI roda com leitura do repositório. O Linux trata avisos do Clippy como erros no núcleo. O runner Windows instala as variantes por usuário em diretório temporário, verifica PE x64 e executa `scripts/smoke-native.mjs` num perfil vazio. A porta CDP é habilitada apenas pelo teste nesse processo para controlar o WebView2. A presença de um artefato em uma execução com falha serve ao diagnóstico e não atesta aprovação. Verifique os três jobs e registre o SHA antes de qualquer distribuição.
+A CI roda nos PRs, nos envios à main e por acionamento manual, com leitura do repositório. Um job Windows empacota o aplicativo e outro baixa o artefato da mesma execução, confere os hashes e o instala em ambiente limpo. O Linux trata avisos do Clippy como erros no núcleo. O runner Windows instala as variantes por usuário em diretório temporário com scripts/test-install.ps1, verifica PE x64 e executa `scripts/smoke-native.mjs` num perfil vazio. A porta CDP é habilitada apenas pelo teste nesse processo para controlar o WebView2. A presença de um artefato em uma execução com falha serve ao diagnóstico e não atesta aprovação. Verifique os quatro jobs e registre o SHA antes de qualquer distribuição.
 
 Veja [migração](releases/v0.1.1/MIGRACAO.md) e [aceite](releases/v0.1.1/RELATORIO.md). O diretório `evidencias/` guarda a Foundation. Copie novas capturas para a versão correspondente e preserve o histórico. Cada atualização requer revisão por PR.

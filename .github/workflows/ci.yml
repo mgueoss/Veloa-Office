@@ -1,6 +1,7 @@
 name: Veloa Office Native CI
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -81,6 +82,29 @@ jobs:
       - name: Compilar e empacotar NSIS
         run: ./scripts/windows.ps1
         shell: pwsh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: veloa-office-windows-x64-${{ github.sha }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
+
+  installed:
+    name: Testar o aplicativo instalado
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .nvmrc
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: veloa-office-windows-x64-${{ github.sha }}
+          path: release/
       - name: Instalar as variantes e testar WebView2
         run: ./scripts/test-install.ps1
         timeout-minutes: 9
@@ -88,7 +112,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: veloa-office-windows-x64-${{ github.sha }}
-          path: release/
-          if-no-files-found: error
+          name: telas-windows-${{ github.sha }}
+          path: release/screens/
+          if-no-files-found: warn
           retention-days: 30

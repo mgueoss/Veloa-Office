@@ -12,24 +12,48 @@ const db = join(
 );
 if (!process.env.GITHUB_ACTIONS || existsSync(db))
   throw Error("Requer perfil vazio do runner");
+// WebView2 may report its document as an "other" target.
+process.env.PW_CHROMIUM_ATTACH_TO_OTHER = "1";
 let app, browser;
+const endpoint = "http://127.0.0.1:9371";
+async function debugInfo() {
+  const res = await fetch(endpoint + "/json/list", {
+    signal: AbortSignal.timeout(1500),
+  });
+  if (!res.ok) throw Error("CDP HTTP " + res.status);
+  return (await res.json()).map(({ type, url }) => ({ type, url }));
+}
 async function open() {
   app = spawn(exe, [], {
     env: {
       ...process.env,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9371",
+      WEBVIEW2_USER_DATA_FOLDER: join(
+        process.env.RUNNER_TEMP,
+        "veloa-test-webview",
+      ),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+        "--remote-debugging-port=9371 --remote-debugging-address=127.0.0.1",
     },
   });
-  for (let i = 0; i < 80; i++) {
+  let problem;
+  const deadline = Date.now() + 60000;
+  while (Date.now() < deadline) {
     if (app.exitCode !== null)
       throw Error("Aplicativo encerrou: " + app.exitCode);
     try {
-      browser ??= await chromium.connectOverCDP("http://127.0.0.1:9371", {
-        timeout: 1500,
-      });
+      if (!browser) {
+        const targets = await debugInfo();
+        if (!targets.some((t) => t.url.includes("tauri.localhost")))
+          throw Error("Ainda sem página interna: " + JSON.stringify(targets));
+        console.log("WebView2", targets);
+        browser = await chromium.connectOverCDP(endpoint, {
+          timeout: 10000,
+          noDefaults: true,
+        });
+      }
       const page = browser
-        .contexts()[0]
-        ?.pages()
+        .contexts()
+        .flatMap((c) => c.pages())
         .find((p) => p.url().includes("tauri.localhost"));
       if (page) {
         page.setDefaultTimeout(15000);
@@ -43,10 +67,26 @@ async function open() {
       }
     } catch (e) {
       if (browser) throw e;
+      problem = e;
     }
     await delay(250);
   }
-  throw Error("WebView2 não iniciou");
+  console.error(
+    "SQLite criado",
+    existsSync(db),
+    "CDP",
+    await debugInfo().catch((e) => e.message),
+  );
+  execFileSync(
+    "powershell",
+    [
+      "-NoProfile",
+      "-Command",
+      "Get-Process -Name veloa-office,msedgewebview2 -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,MainWindowTitle,Responding | Format-Table; exit 0",
+    ],
+    { stdio: "inherit" },
+  );
+  throw Error("Sem conexão com o documento do WebView2", { cause: problem });
 }
 async function kill() {
   if (app && app.exitCode === null)
