@@ -1,6 +1,6 @@
 // Apenas no runner descartável. Nunca substituir dados de um perfil de uso pessoal.
 import { chromium, expect } from "@playwright/test";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -65,8 +65,13 @@ try {
     "-Command",
     `if (Get-NetTCPConnection -State Listen -OwningProcess ${app.pid} -ErrorAction SilentlyContinue) { exit 1 }; exit 0`,
   ]);
+  const second = spawnSync(exe, [], { timeout: 10000 });
+  if (second.status !== 0 || app.exitCode !== null)
+    throw Error("Segunda instância inesperada");
   await shot(p, "inicio");
-  await p.locator(".cards button").first().click();
+  await p.keyboard.press("Control+k");
+  await expect(p.locator("#search")).toBeFocused();
+  await p.keyboard.press("Control+n");
   await p.getByLabel("Título do documento").fill("Notas de teste");
   await p.locator(".tiptap").fill("Persistência SQLite");
   await p.keyboard.press("Control+s");
@@ -80,13 +85,11 @@ try {
   await p.locator(".gear").click();
   await p.getByText("Escuro", { exact: true }).click();
   await expect(p.locator("html")).toHaveAttribute("data-theme", "dark");
-  await p
-    .locator("#import")
-    .setInputFiles({
-      name: "invalido.json",
-      mimeType: "application/json",
-      buffer: Buffer.from("{"),
-    });
+  await p.locator("#import").setInputFiles({
+    name: "invalido.json",
+    mimeType: "application/json",
+    buffer: Buffer.from("{"),
+  });
   await p.getByText(/Arquivo ou operação inválida/).waitFor();
   await shot(p, "erro");
   await p.locator("#import").setInputFiles("tests/backup-example.json");
@@ -96,6 +99,7 @@ try {
   await p.getByText("Início", { exact: true }).first().click();
   await shot(p, "inicio-escuro");
   await p.getByText("Notas de teste", { exact: true }).first().click();
+  await p.locator(".tiptap").waitFor();
   await shot(p, "editor-escuro");
   await p.getByLabel("Voltar", { exact: true }).click();
   await p.locator(".gear").click();
@@ -108,6 +112,21 @@ try {
   console.log(
     "WebView2, SQLite, encerramento forçado, reabertura e restauração v1 OK",
   );
+} catch (error) {
+  const page = browser?.contexts()[0]?.pages()[0];
+  if (page) {
+    console.error(
+      page.url(),
+      (
+        await page
+          .locator("body")
+          .innerText({ timeout: 2000 })
+          .catch(() => "")
+      ).slice(0, 500),
+    );
+    await shot(page, "diagnostico").catch(() => {});
+  }
+  throw error;
 } finally {
   await kill();
 }

@@ -45,7 +45,11 @@ impl From<rusqlite::Error> for Error {
     }
 }
 pub fn now() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    time::OffsetDateTime::now_utc()
+        .format(time::macros::format_description!(
+            "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
+        ))
+        .expect("formato UTC constante")
 }
 fn uuid() -> String {
     uuid::Uuid::new_v4().to_string()
@@ -359,7 +363,7 @@ pub fn execute(db: &mut Connection, op: Operation) -> Result<V> {
             require(offset <= i32::MAX as usize)?;
             let mut q = tx.prepare("SELECT payload FROM nodes ORDER BY id LIMIT 500 OFFSET ?")?;
             let mut items = Vec::new();
-            for row in q.query_map([offset], |r| r.get::<_, String>(0))? {
+            for row in q.query_map([offset as i64], |r| r.get::<_, String>(0))? {
                 items.push(serde_json::from_str::<V>(&row?)?);
             }
             V::Array(items)

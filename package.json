@@ -12,9 +12,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:e2e": "playwright test",
-    "build:windows": "tauri build --bundles nsis",
+    "build:windows": "tauri build --bundles nsis -- --locked",
     "build:native": "vite build --mode native --outDir dist-native",
-    "build:offline": "tauri build --config src-tauri/offline.json --bundles nsis",
+    "build:offline": "tauri build --config src-tauri/offline.json --bundles nsis -- --locked",
     "tauri": "tauri"
   },
   "dependencies": {
