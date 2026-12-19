@@ -1,6 +1,6 @@
 # Veloa Office 0.1.0 · Foundation
 
-Editor de documentos e central de arquivos da VeloaLabs. A aplicação funciona no navegador sem conta. Cada perfil mantém sua própria base. Candidata à revisão de Miguel.
+Editor de documentos e central de arquivos da VeloaLabs. A aplicação funciona no navegador sem conta. Cada perfil mantém sua própria base.
 
 **English** — A local-first, Brazilian Portuguese document editor and file manager. After the first successful cache, it works offline. Back up your browser data before switching profiles or origins.
 
