@@ -11,7 +11,7 @@ import {
   write,
 } from "./store";
 import { checkDoc } from "./schema";
-export const limit = 16 * 1024 * 1024;
+export const limit = 64 * 1024 * 1024;
 const envelope = z.strictObject({
   format: z.literal("veloa-office-backup"),
   version: z.literal(1),

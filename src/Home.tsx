@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { useLiveQuery } from "dexie-react-hooks";
+import { create, change, storage, useStorage, native } from "./storage";
 import {
   House,
   Files,
@@ -29,9 +29,6 @@ import {
   ListFilter,
 } from "lucide-react";
 import {
-  db,
-  change,
-  create,
   index,
   visible,
   parents,
@@ -95,7 +92,7 @@ export default function Home({
   folder?: string;
   prefs: Prefs;
 }) {
-  const rows = useLiveQuery(() => db.nodes.toArray(), []);
+  const rows = useStorage(storage.list);
   const m = useMemo(() => index(rows ?? []), [rows]);
   const [query, search] = useState(""),
     [sort, order] = useState("default"),
@@ -113,9 +110,23 @@ export default function Home({
     order("default");
     select("all");
     more(60);
+    if (loc.state?.search)
+      document.querySelector<HTMLInputElement>("#search")?.focus();
   }, [loc.key]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
+      if (native && e.ctrlKey) {
+        if (e.key === "n") {
+          e.preventDefault();
+          doc();
+        }
+        if (e.key === "o") {
+          e.preventDefault();
+          go("/settings?import=1", { state: { picker: true } });
+        }
+        if (e.key === "p") e.preventDefault();
+      }
       if ((e.ctrlKey || e.metaKey) && e.key === "k") {
         e.preventDefault();
         document.querySelector<HTMLInputElement>("#search")?.focus();
@@ -123,7 +134,7 @@ export default function Home({
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [folder, query, loc.key]);
   const trash = section === "trash",
     home = section === "home",
     settings = section === "settings",
@@ -257,13 +268,25 @@ export default function Home({
             />
             {!query && <kbd>Ctrl K</kbd>}
           </label>
-          <Offline />
+          {native ? (
+            <span className="offline">
+              <HardDrive />
+              Neste computador
+            </span>
+          ) : (
+            <Offline />
+          )}
           <Link className="gear" aria-label="Preferências" to="/settings">
             <Settings2 />
           </Link>
         </header>
         <main>
           {!action && notice}
+          {native && home && rows?.length === 0 && (
+            <button className="accent" onClick={() => go("/settings?import=1")}>
+              Importar meus arquivos da versão anterior
+            </button>
+          )}
           {!rows ? (
             "Carregando…"
           ) : invalid ? (

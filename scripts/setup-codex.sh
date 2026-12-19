@@ -19,3 +19,14 @@ fi
 if [[ ! -x /usr/bin/chromium ]]; then
   "${package_manager[@]}" exec playwright install chromium
 fi
+
+# SQLite tests run headlessly. The desktop shell targets Windows x64.
+if [[ -f "$HOME/.cargo/env" ]]; then
+  source "$HOME/.cargo/env"
+fi
+if ! command -v rustup >/dev/null; then
+  echo "Instale rustup pelo site rustup.rs antes de executar o setup Native." >&2
+  exit 1
+fi
+rustup toolchain install 1.93.0 --profile minimal --component rustfmt,clippy
+cargo fetch --manifest-path src-tauri/Cargo.toml --locked --target "$(rustc -vV | awk '/^host:/ {print $2}')"

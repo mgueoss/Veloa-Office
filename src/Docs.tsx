@@ -11,7 +11,8 @@ import {
   FileCode2,
 } from "lucide-react";
 import { extensions, checkDoc } from "./schema";
-import { untitled, save, create, type Snapshot, Conflict } from "./store";
+import { untitled, type Snapshot, Conflict } from "./store";
+import { storage, native, save, create, office, type Draft } from "./storage";
 import { download, filename } from "./download";
 import { Modal } from "./ui";
 import { Autosave } from "./autosave";
@@ -49,7 +50,13 @@ function Counter({ editor }: { editor: Editor }) {
     </span>
   );
 }
-export default function Writer({ initial }: { initial: Snapshot }) {
+export default function Writer({
+  initial,
+  recovered,
+}: {
+  initial: Snapshot;
+  recovered?: Draft;
+}) {
   const ref = useRef(initial),
     title = useRef<HTMLInputElement>(null),
     bypass = useRef(false);
@@ -62,9 +69,9 @@ export default function Writer({ initial }: { initial: Snapshot }) {
   const name = () => title.current?.value.trim() || untitled;
   const editor = useEditor({
     extensions,
-    content: initial.content.data,
+    content: recovered?.data ?? initial.content.data,
     enableContentCheck: true,
-    autofocus: "end",
+    autofocus: false,
     shouldRerenderOnTransaction: false,
     editorProps: {
       transformPastedHTML: (html) =>
@@ -104,6 +111,65 @@ export default function Writer({ initial }: { initial: Snapshot }) {
         ref.current = await save(ref.current, name(), verified(editor));
       }, report),
   );
+  useEffect(() => {
+    if (editor && document.activeElement === document.body) {
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      editor.view.focus();
+    }
+  }, [editor]);
+  useEffect(() => {
+    if (!native || !editor) return;
+    if (recovered) queue.changed();
+    let draftTimer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (draftTimer) return;
+      draftTimer = setTimeout(() => {
+        draftTimer = undefined;
+        if (queue.pending && !editor.isDestroyed)
+          void storage
+            .draft(ref.current, name(), editor.getJSON())
+            .catch(() => void queue.flush());
+      }, 250);
+    };
+    editor.on("update", schedule);
+    const input = title.current;
+    input?.addEventListener("input", schedule);
+    const key = async (e: KeyboardEvent) => {
+      if (!e.ctrlKey || document.querySelector("dialog[open]")) return;
+      const k = e.key.toLowerCase();
+      if (!["s", "o", "n", "k", "p"].includes(k)) return;
+      e.preventDefault();
+      if (k === "p") {
+        window.print();
+        return;
+      }
+      if (!(await queue.flush())) return;
+      if (k === "n") {
+        try {
+          go("/docs/" + (await create("doc", null)));
+        } catch {
+          alert("Falha ao criar documento.");
+        }
+      }
+      if (k === "k") go("/home", { state: { search: true } });
+      if (k === "o") go("/settings?import=1", { state: { picker: true } });
+    };
+    window.addEventListener("keydown", key, true);
+    const unlisten = import("@tauri-apps/api/window").then(
+      ({ getCurrentWindow }) =>
+        getCurrentWindow().onCloseRequested(async (event) => {
+          event.preventDefault();
+          if (await queue.flush()) await getCurrentWindow().destroy();
+        }),
+    );
+    return () => {
+      clearTimeout(draftTimer);
+      editor.off("update", schedule);
+      input?.removeEventListener("input", schedule);
+      window.removeEventListener("keydown", key, true);
+      void unlisten.then((stop) => stop());
+    };
+  }, [editor, queue, go, recovered]);
   const blocker = useBlocker(() => !bypass.current && queue.pending);
   useEffect(() => {
     if (blocker.state !== "blocked") return;
@@ -156,7 +222,7 @@ export default function Writer({ initial }: { initial: Snapshot }) {
       wait(false);
     }
   }
-  function output(html: boolean) {
+  async function output(html: boolean) {
     if (!editor) return;
     const escaped = document.createElement("span");
     escaped.textContent = name();
@@ -182,12 +248,25 @@ export default function Writer({ initial }: { initial: Snapshot }) {
         }) +
         "</body></html>"
       : editor.getText({ blockSeparator: "\n" });
-    download(
-      filename(name()) + (html ? ".html" : ".txt"),
-      new Blob([content], {
-        type: html ? "text/html;charset=utf-8" : "text/plain;charset=utf-8",
-      }),
-    );
+    if (native) {
+      try {
+        await office({
+          kind: "export",
+          filename: filename(name()) + (html ? ".html" : ".txt"),
+          html,
+          text: content,
+        });
+      } catch {
+        alert("Falha na exportação. Confira a extensão e a pasta de destino.");
+        return;
+      }
+    } else
+      download(
+        filename(name()) + (html ? ".html" : ".txt"),
+        new Blob([content], {
+          type: html ? "text/html;charset=utf-8" : "text/plain;charset=utf-8",
+        }),
+      );
     show(false);
   }
   return (
@@ -208,7 +287,7 @@ export default function Writer({ initial }: { initial: Snapshot }) {
           ref={title}
           aria-label="Título do documento"
           maxLength={255}
-          defaultValue={initial.name}
+          defaultValue={recovered?.name ?? initial.name}
           onChange={() => queue.changed()}
           onKeyDown={(e) => {
             if (e.key === "Enter") editor.commands.focus();

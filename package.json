@@ -44,8 +44,6 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.2.0",
-    "electron": "45.8.2",
-    "electron-builder": "26.18.0",
     "eslint": "^10.17.0",
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.3.0",
@@ -57,7 +55,5 @@
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^4.1.12",
     "workbox-window": "^7.4.1"
-  },
-  "main": "desktop/main.cjs",
-  "productName": "Veloa Office"
+  }
 }
