@@ -1,9 +1,12 @@
-const { app, BrowserWindow, protocol, session } = require("electron");
+const { app, BrowserWindow, dialog, session } = require("electron");
 const { readFile } = require("node:fs/promises");
 const path = require("node:path");
 
-const scheme = "veloa";
-const origin = "veloa://office";
+const http = require("node:http");
+const desktopAddress = "127.0.0.1";
+const desktopPort = 43927;
+const host = `${desktopAddress}:${desktopPort}`;
+const origin = `http://${host}`;
 const webRoot = path.resolve(__dirname, "../dist");
 const contentTypes = new Map([
   [".html", "text/html; charset=utf-8"],
@@ -14,58 +17,49 @@ const contentTypes = new Map([
   [".webmanifest", "application/manifest+json"],
 ]);
 
-protocol.registerSchemesAsPrivileged([
-  {
-    scheme,
-    privileges: {
-      standard: true,
-      secure: true,
-      supportFetchAPI: true,
-      allowServiceWorkers: true,
-      codeCache: true,
-    },
-  },
-]);
-
-function isLocal(url) {
-  const parsed = new URL(url);
-  return (
-    parsed.protocol === "veloa:" &&
-    parsed.host === "office" &&
-    !parsed.username &&
-    !parsed.password
-  );
-}
-
-async function serveAsset(request) {
-  if (!isLocal(request.url) || !["GET", "HEAD"].includes(request.method)) {
-    return new Response(null, { status: 403 });
-  }
-  const pathname = new URL(request.url).pathname;
-  const asset = pathname === "/" ? "index.html" : pathname.slice(1);
-  // Vite/Workbox use ASCII asset paths. Keep Windows drive names, NTFS streams
-  // and encoded separators outside the path grammar.
+async function serveAsset(request, response) {
   if (
+    request.headers.host !== host ||
+    !["GET", "HEAD"].includes(request.method)
+  ) {
+    response.writeHead(403).end();
+    return;
+  }
+
+  const pathname = request.url.split("?", 1)[0];
+  const asset = pathname === "/" ? "index.html" : pathname.slice(1);
+  // Vite/Workbox use ASCII asset paths. Reject encoded separators and drive names.
+  if (
+    !pathname.startsWith("/") ||
     !/^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/.test(asset) ||
     asset.split("/").some((segment) => segment === "." || segment === "..")
   ) {
-    return new Response(null, { status: 404 });
+    response.writeHead(404).end();
+    return;
   }
+
   const contentType = contentTypes.get(path.extname(asset));
-  if (!contentType) return new Response(null, { status: 404 });
+  if (!contentType) {
+    response.writeHead(404).end();
+    return;
+  }
 
   try {
     const bytes = await readFile(path.join(webRoot, asset));
-    return new Response(request.method === "HEAD" ? null : bytes, {
-      headers: {
+    response
+      .writeHead(200, {
         "Content-Type": contentType,
+        "Cache-Control": "no-cache",
         "X-Content-Type-Options": "nosniff",
-      },
-    });
+      })
+      .end(request.method === "HEAD" ? undefined : bytes);
   } catch (error) {
-    if (error.code === "ENOENT") return new Response(null, { status: 404 });
+    if (error.code === "ENOENT") {
+      response.writeHead(404).end();
+      return;
+    }
     console.error("Falha ao ler recurso do aplicativo", error.code);
-    return new Response(null, { status: 500 });
+    response.writeHead(500).end();
   }
 }
 
@@ -82,7 +76,7 @@ function openWindow() {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event, url) => {
-    if (!isLocal(url)) event.preventDefault();
+    if (new URL(url).origin !== origin) event.preventDefault();
   });
   window.webContents.on("will-attach-webview", (event) =>
     event.preventDefault(),
@@ -101,14 +95,24 @@ if (!app.requestSingleInstanceLock()) {
     window.focus();
   });
   app.whenReady().then(() => {
-    protocol.handle(scheme, serveAsset);
-    session.defaultSession.setPermissionRequestHandler(
-      (_contents, _permission, respond) => respond(false),
-    );
-    openWindow();
-    app.on("activate", () => {
-      if (!BrowserWindow.getAllWindows().length) openWindow();
+    const server = http.createServer(serveAsset);
+    server.once("error", () => {
+      dialog.showErrorBox(
+        "Veloa Office",
+        `Não foi possível abrir o endereço local ${host}. Verifique se a porta está disponível e tente novamente.`,
+      );
+      app.quit();
     });
+    server.listen(desktopPort, desktopAddress, () => {
+      session.defaultSession.setPermissionRequestHandler(
+        (_contents, _permission, respond) => respond(false),
+      );
+      openWindow();
+      app.on("activate", () => {
+        if (!BrowserWindow.getAllWindows().length) openWindow();
+      });
+    });
+    app.on("before-quit", () => server.close());
   });
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();

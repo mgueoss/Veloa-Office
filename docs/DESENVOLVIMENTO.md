@@ -26,7 +26,7 @@ O script usa pnpm fixado no package.json, com instalação via npx quando a vers
 
 ## Windows x64
 
-O Electron abre o build Vite existente pelo protocolo local `veloa://office`. O renderer usa sandbox e isolamento de contexto com Node desativado. O desktop tem seu próprio perfil IndexedDB. Para transferir documentos de ou para o navegador, use a exportação e a restauração de backup já existentes. A edição não depende de conectividade.
+O Electron abre o build Vite existente em `http://127.0.0.1:43927/`, com servidor restrito à interface loopback. Se a porta estiver ocupada, o aplicativo informa o conflito e encerra para preservar a origem usada pelo IndexedDB. O renderer usa sandbox e isolamento de contexto com Node desativado. O desktop tem seu próprio perfil IndexedDB. Para transferir documentos de ou para o navegador, use a exportação e a restauração de backup já existentes. A edição não depende de conectividade.
 
 No Windows x64 com Node.js 24 e pnpm 11.25.0, execute
 
