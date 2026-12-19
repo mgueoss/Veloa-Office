@@ -167,6 +167,14 @@ pub fn run() {
                 connection: None,
                 pending: None,
             })));
+            tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+                .on_navigation(|url| {
+                    matches!(url.scheme(), "http" | "https")
+                        && url.host_str() == Some("tauri.localhost")
+                        && url.port().is_none()
+                })
+                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+                .build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![office])

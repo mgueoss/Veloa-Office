@@ -2,7 +2,7 @@
 name = "veloa-office"
 version = "0.1.1"
 edition = "2021"
-rust-version = "1.93"
+rust-version = "1.94"
 
 [target.'cfg(windows)'.build-dependencies]
 tauri-build = "2"
