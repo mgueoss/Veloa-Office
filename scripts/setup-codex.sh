@@ -25,8 +25,11 @@ if [[ -f "$HOME/.cargo/env" ]]; then
   source "$HOME/.cargo/env"
 fi
 if ! command -v rustup >/dev/null; then
-  echo "Instale rustup pelo site rustup.rs antes de executar o setup Native." >&2
-  exit 1
+  installer=$(mktemp)
+  trap 'rm -f "$installer"' EXIT
+  curl --proto '=https' --tlsv1.2 --fail --silent --show-error https://sh.rustup.rs -o "$installer"
+  sh "$installer" -y --profile minimal --default-toolchain none --no-modify-path
+  source "$HOME/.cargo/env"
 fi
 rustup toolchain install 1.94.0 --profile minimal --component rustfmt,clippy
 cargo fetch --manifest-path src-tauri/Cargo.toml --locked --target "$(rustc -vV | awk '/^host:/ {print $2}')"

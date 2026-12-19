@@ -65,7 +65,9 @@ enum Request {
     Restore {
         token: String,
     },
-    Cancel {},
+    Cancel {
+        token: String,
+    },
     Backup {},
     Export {
         filename: String,
@@ -116,8 +118,11 @@ fn process(state: Shared, request: Request) -> std::result::Result<Value, Error>
         }
         Request::DropBackup { text } => lock()?.prepare(text.into_bytes()),
         Request::Restore { token } => lock()?.apply(token),
-        Request::Cancel {} => {
-            lock()?.pending = None;
+        Request::Cancel { token } => {
+            let mut store = lock()?;
+            if store.pending.as_ref().is_some_and(|(key, _)| *key == token) {
+                store.pending = None;
+            }
             Ok(Value::Null)
         }
         Request::Backup {} => {

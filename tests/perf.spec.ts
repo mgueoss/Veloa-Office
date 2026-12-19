@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
-test("tempos de produção", async ({ page: p }) => {
+test("tempos de produção", async ({ page: p }, testInfo) => {
   const metrics: Record<string, number> = {};
   for (const k of ["frio", "cache"]) {
     if (k === "frio") await p.goto("./");
@@ -102,5 +102,8 @@ test("tempos de produção", async ({ page: p }) => {
     return times.sort((a, b) => a - b)[18];
   });
   console.log(metrics);
-  await writeFile("evidencias/tempos.json", JSON.stringify(metrics, null, 2));
+  const path = process.env.VELOA_PERF_DIR
+    ? `${process.env.VELOA_PERF_DIR}/web-${testInfo.repeatEachIndex}.json`
+    : "evidencias/tempos.json";
+  await writeFile(path, JSON.stringify(metrics, null, 2));
 });
