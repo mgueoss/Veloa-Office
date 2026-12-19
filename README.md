@@ -62,3 +62,7 @@ No Linux sem bibliotecas do navegador, use `pnpm exec playwright install --with-
 ## Contribuir
 
 Veja AGENTS.md, CHANGELOG.md e RELATORIO.md. Preserve as relações no IndexedDB, inclua testes para cada correção e valide os dois temas. A licença do projeto e a marca aguardam decisão do proprietário. Apache-2.0 é uma proposta. Licenças de terceiros em THIRD-PARTY-NOTICES.txt e public/Inter-LICENSE.txt. Não há autorização implícita para publicação.
+
+## Infraestrutura de desenvolvimento e Windows
+
+O guia de desenvolvimento cobre GitHub Actions, empacotamento Windows x64 e a configuração reutilizável do Codex Cloud. [Abrir guia](docs/DESENVOLVIMENTO.md)

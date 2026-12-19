@@ -2,3 +2,9 @@ allowBuilds:
   esbuild: true
 overrides:
   "workbox-build>glob": "14.0.6"
+  "@electron/asar>glob": "14.0.6"
+  "@electron/universal>minimatch": "11.0.10"
+  "app-builder-lib>minimatch": "11.0.10"
+  "app-builder-lib>semver": "7.8.6"
+  "app-builder-lib>tar": "8.0.2"
+  "node-gyp>tar": "8.0.2"
