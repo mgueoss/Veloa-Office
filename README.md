@@ -1,21 +1,20 @@
-# Veloa Office 0.1.0 · Foundation
+# Veloa Office 0.1.1 · Native
 
-Editor de documentos e central de arquivos da VeloaLabs. A aplicação funciona no navegador sem conta. Cada perfil mantém sua própria base.
+Editor e central de arquivos da VeloaLabs em português. O desktop usa Tauri 2, WebView2 e SQLite. A edição Web continua com IndexedDB e cache offline. Nenhuma conta é necessária. Cada instalação ou perfil tem sua própria base local.
 
-**English** — A local-first, Brazilian Portuguese document editor and file manager. After the first successful cache, it works offline. Back up your browser data before switching profiles or origins.
+**Candidata para revisão.** Veja a [matriz de testes](docs/releases/v0.1.1/RELATORIO.md), as [capturas e evidências](docs/releases/v0.1.1/EVIDENCIAS.md) e os [benchmarks](docs/releases/v0.1.1/BENCHMARKS.md).
 
-![Início](evidencias/inicio.png)
-![Editor](evidencias/docs-claro.png)
+## Windows x64
 
-## Abrir o build pronto
+1. Em [Actions](https://github.com/mgueoss/Veloa-Office/actions/workflows/ci.yml), selecione uma execução bem-sucedida do commit desejado. Entre no GitHub para baixar o artefato Windows, extraia o ZIP e confira o SHA-256 do arquivo com `Get-FileHash .\nome-do-arquivo.exe` e `SHA256SUMS.txt`.
+2. Use o instalador **compacto** se o WebView2 Evergreen já estiver instalado. O instalador **offline** inclui o instalador do runtime. O executável avulso também requer o WebView2. Os binários de teste não têm assinatura Authenticode. O SmartScreen pode alertar sobre editor desconhecido. Mantenha as proteções do Windows.
+3. Para transferir dados, **mantenha a versão anterior e exporte seu backup primeiro**. Siga o [guia de migração e retorno](docs/releases/v0.1.1/MIGRACAO.md). A restauração substitui toda a base local.
+4. No editor, Ctrl+S solicita gravação imediata, Ctrl+K abre a pesquisa, Ctrl+N cria outro documento, Ctrl+O importa um backup e Ctrl+P imprime. Para compilar localmente, consulte o [guia de desenvolvimento](docs/DESENVOLVIMENTO.md).
 
-Extraia o ZIP do build e abra um terminal na pasta que contém a subpasta `dist`. Com Python 3.9 ou superior, execute
+## Web
 
-```sh
-python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
-```
-
-No Windows, use `py` no lugar de `python3`. Acesse **http://127.0.0.1:4173/** no Chromium ou Chrome. Para encerrar o servidor, use Ctrl+C. Abrir o HTML por duplo clique impede o carregamento dos módulos e do service worker.
+![Início da edição Web](docs/releases/v0.1.1/web/home-claro.png)
+![Editor da edição Web](docs/releases/v0.1.1/web/docs-escuro.png)
 
 ## Executar a partir do fonte
 
@@ -35,7 +34,7 @@ pnpm preview --host 127.0.0.1 --strictPort
 
 **Use sempre o mesmo endereço, porta e perfil para reencontrar os dados.** A porta do modo de desenvolvimento é diferente da de produção. Todos os caminhos de uma mesma origem compartilham IndexedDB. Em hospedagem estática, sirva dist em HTTPS com barra final na URL e mantenha os arquivos juntos. As rotas usam hash, por exemplo `/#/home`. Nenhuma publicação é necessária.
 
-## Roteiro
+## Roteiro Web
 
 1. Abra a Home. Clique em Novo documento, nomeie o texto e teste Ctrl/Cmd+B, I e U, títulos e listas. No celular, toque nas reticências para mais opções.
 2. Aguarde “Salvo neste dispositivo”. Feche e reabra o navegador. Confira o texto em Recentes. Conteúdo ainda em “Salvando…” pode se perder se o processo for encerrado à força.
@@ -61,7 +60,7 @@ No Linux sem bibliotecas do navegador, use `pnpm exec playwright install --with-
 
 ## Contribuir
 
-Veja AGENTS.md, CHANGELOG.md e RELATORIO.md. Preserve as relações no IndexedDB, inclua testes para cada correção e valide os dois temas. A licença do projeto e a marca aguardam decisão do proprietário. Apache-2.0 é uma proposta. Licenças de terceiros em THIRD-PARTY-NOTICES.txt e public/Inter-LICENSE.txt. Não há autorização implícita para publicação.
+Veja AGENTS.md, CHANGELOG.md e o relatório da versão em docs/releases/. Preserve as relações no SQLite e no IndexedDB, inclua testes para cada correção e valide os dois temas. A licença do projeto e a marca aguardam decisão do proprietário. Apache-2.0 é uma proposta. Consulte THIRD-PARTY-NOTICES.txt, public/Inter-LICENSE.txt e o [inventário de dependências](docs/releases/v0.1.1/licencas.tsv). Não há autorização implícita para publicação.
 
 ## Infraestrutura de desenvolvimento e Windows
 
