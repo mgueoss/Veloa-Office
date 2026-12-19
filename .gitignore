@@ -5,3 +5,8 @@ playwright-report/
 .env*
 
 release/
+src-tauri/target/
+src-tauri/gen/
+*.sqlite*
+*.veloa-backup.json
+dist-native/

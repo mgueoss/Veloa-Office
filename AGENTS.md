@@ -23,5 +23,13 @@ Entregar incrementalmente uma suíte real de produtividade. A versão 0.1.0 se l
 - Leia o DevKit preservado em `docs/devkits/v0.1.0/` e o [guia de desenvolvimento](docs/DESENVOLVIMENTO.md) antes de mudar arquitetura, dados, distribuição ou CI. Preserve DevKits anteriores e adicione novas versões em pastas próprias.
 - A tag `v0.1.0` registra a Foundation original. Trabalhe em branches específicas e preserve commits, tags e documentos históricos. O repositório autorizado para este projeto é `mgueoss/Veloa-Office`, público por decisão do proprietário. Confirme o destino e o conteúdo antes de enviar alterações.
 - Execute `bash scripts/setup-codex.sh` no setup do Codex Cloud. Use o lockfile e os comandos documentados para validar alterações. Nunca armazene segredos, perfis de navegador ou arquivos pessoais no Git.
-- `src/` é a aplicação web e a fonte do pacote Windows. `desktop/` contém apenas a camada de distribuição Electron. Preserve isolamento do renderer, sandbox, Node desativado e a origem local persistente. Migrações de origem ou de dados exigem plano de recuperação e testes.
 - Os workflows usam permissões de leitura e publicam apenas artefatos de execução nesse repositório. Nunca envie pacotes a uma release, distribua binários externamente ou configure assinatura sem autorização.
+# Adendo proposto ao AGENTS.md da raiz (integrar, não substituir)
+- Produto Veloa Office, proprietário Miguel. Repositório público autorizado: mgueoss/Veloa-Office. Preservar histórico, tags e DevKits.
+- Antes de modificar, ler AGENTS existente, docs/DESENVOLVIMENTO.md e docs/devkits da versão. Registrar commit de partida.
+- Padrão da v0.1.1: desktop Tauri 2/Rust/SQLite; web React/TS/Dexie secundário; Electron serve de caminho legado de migração. Não apresentar Electron como Native concluída.
+- Branch por atualização; entregar PR revisável quando autorizado, sem merge/main, force-push, tag ou GitHub Release automática. Não alterar visibilidade nem licença sem aprovação.
+- Não enviar conteúdo pessoal, backups reais, tokens, certificados, perfis ou logs sensíveis. Fixtures artificiais.
+- Funções nativas estritamente tipadas, IPC restrita, armazenamento persistente como fonte de verdade. Nenhum recurso falso; salvar somente após commit. Priorizar dados, desempenho, facilidade e acessibilidade.
+- Configurar Codex Cloud e CI de forma reproduzível, lockfiles fixos. Separar testes web/Linux de Windows Native; não inventar resultados nem binários. 
+- Registrar matriz de aceite, benchmarks reais, diferenças de ambiente e limitações. Miguel aprova critérios e release.

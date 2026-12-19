@@ -2,10 +2,10 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwind from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
-export default defineConfig({
+export default defineConfig(({mode})=>({
   base: "./",
   plugins: [
-    {
+    mode!=="native" && {
       name: "production-csp",
       apply: "build",
       transformIndexHtml(html) {
@@ -17,7 +17,7 @@ export default defineConfig({
     },
     react(),
     tailwind(),
-    VitePWA({
+    mode!=="native" && VitePWA({
       injectRegister: false,
       registerType: "prompt",
       manifest: {
@@ -34,4 +34,4 @@ export default defineConfig({
       },
     }),
   ],
-});
+}));
