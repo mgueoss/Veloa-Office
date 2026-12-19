@@ -49,6 +49,7 @@ jobs:
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
         with:
           key: cargo-${{ runner.os }}-1.94.0-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-1.94.0-
           path: |
             ~/.cargo/registry
             src-tauri/target
@@ -71,6 +72,7 @@ jobs:
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
         with:
           key: cargo-${{ runner.os }}-1.94.0-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-1.94.0-
           path: |
             ~/.cargo/registry
             src-tauri/target/release/deps

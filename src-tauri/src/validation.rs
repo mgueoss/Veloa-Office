@@ -27,8 +27,11 @@ pub fn id(s: &str) -> Result<()> {
     )
 }
 fn time(v: &V) -> bool {
-    v.as_str()
-        .is_some_and(|t| t.ends_with('Z') && chrono::DateTime::parse_from_rfc3339(t).is_ok())
+    v.as_str().is_some_and(|t| {
+        t.ends_with('Z')
+            && time::OffsetDateTime::parse(t, &time::format_description::well_known::Rfc3339)
+                .is_ok()
+    })
 }
 pub fn name(s: &str) -> Result<()> {
     require(!s.trim().is_empty() && s.encode_utf16().count() <= 255)
