@@ -193,7 +193,7 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
         </div>
         {!pending && status}
       </section>
-      <p>Veloa Office · 0.1.1 {native ? "Native" : "Web"} · VeloaLabs</p>
+      <p>Veloa Office · 0.2.0 {native ? "Native" : "Web"} · VeloaLabs</p>
       {pending && (
         <Modal title="Substituir todos os dados?" close={cancel}>
           <p>

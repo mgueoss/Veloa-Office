@@ -1,6 +1,6 @@
 [package]
 name = "veloa-office"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.94"
 
@@ -12,6 +12,7 @@ tauri = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 rfd = "0.15"
+base64 = "0.23.1"
 
 [dependencies]
 rusqlite = { version = "0.44", features = ["bundled"] }

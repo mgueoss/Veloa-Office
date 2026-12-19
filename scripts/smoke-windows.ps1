@@ -86,7 +86,10 @@ function Send-OfficeKeys([string]$Keys) {
 }
 function Select-OfficeBackup([string]$Path) {
     Send-OfficeKeys '^o'
-    for ($i=0;$i -lt 45;$i++) {
+    Set-OfficeDialogPath (Resolve-Path $Path).Path
+}
+function Set-OfficeDialogPath([string]$Path) {
+    for ($i=0;$i -lt 75;$i++) {
         $handle = [OfficeWindow]::GetForegroundWindow()
         [uint32]$ownerId = 0
         [void][OfficeWindow]::GetWindowThreadProcessId($handle,[ref]$ownerId)
@@ -97,7 +100,7 @@ function Select-OfficeBackup([string]$Path) {
     $picker = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
     if ($picker.Current.ClassName -ne '#32770') { throw "Diálogo inesperado: $($picker.Current.ClassName)" }
     Start-Sleep -Milliseconds 500
-    [System.Windows.Forms.Clipboard]::SetText((Resolve-Path $Path).Path)
+    [System.Windows.Forms.Clipboard]::SetText($Path)
     if ([OfficeWindow]::GetForegroundWindow() -ne $handle) { throw 'Seletor perdeu o foco' }
     foreach ($key in @('^a', '^v', '{ENTER}')) {
         if ([OfficeWindow]::GetForegroundWindow() -ne $handle) { throw 'Seletor perdeu o foco' }
@@ -172,6 +175,16 @@ try {
     Invoke-OfficeControl 'Amostra legado'
     [void](Get-OfficeControl 'Título do documento')
     Save-OfficeScreen 'migrado'
+    Invoke-OfficeControl 'Exportar'
+    Save-OfficeScreen 'exportar'
+    Invoke-OfficeControl 'PDF com texto selecionável (.pdf)'
+    $pdf = Join-Path $env:RUNNER_TEMP 'amostra-writer.pdf'
+    Set-OfficeDialogPath $pdf
+    [void](Get-OfficeControl 'Arquivo salvo.')
+    $bytes = [IO.File]::ReadAllBytes($pdf)
+    if ([Text.Encoding]::ASCII.GetString($bytes,0,5) -ne '%PDF-') { throw 'PDF inválido' }
+    Copy-Item $pdf (Join-Path $folder 'amostra-writer.pdf')
+    Write-Output "PDF direto salvo por diálogo, $($bytes.Length) bytes"
     Stop-OfficeTest
     node scripts/check-sqlite.mjs "$database" --migrated
     if ($LASTEXITCODE) { throw 'Falha na migração do Electron' }

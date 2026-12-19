@@ -68,6 +68,8 @@ export default function Writer({
   const ref = useRef(initial),
     title = useRef<HTMLInputElement>(null),
     bypass = useRef(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportMessage, setExportMessage] = useState("");
   const [status, report] = useState<"saved" | "saving" | Error>("saved"),
     [popup, show] = useState(false),
     [copying, wait] = useState(false),
@@ -230,6 +232,43 @@ export default function Writer({
       wait(false);
     }
   }
+  async function exportWriter(pdf: boolean) {
+    if (!editor || exporting) return;
+    setExporting(true);
+    setExportMessage("Preparando arquivo…");
+    try {
+      const snapshot = verified(editor);
+      const target = filename(name()) + (pdf ? ".pdf" : ".docx");
+      const blob = pdf
+        ? await (await import("./writer/pdf")).renderPdf(snapshot)
+        : (await import("./writer/docx")).renderDocx(snapshot);
+      if (!native) {
+        download(target, blob);
+        show(false);
+        return;
+      }
+      if (blob.size > 64 * 1024 * 1024) throw Error("Arquivo acima de 64 MiB.");
+      const encoded = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1]);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      const saved = await office<boolean>({
+        kind: "saveWriter",
+        filename: target,
+        encoded,
+        pdf,
+      });
+      setExportMessage(saved ? "Arquivo salvo." : "Exportação cancelada.");
+    } catch (error) {
+      setExportMessage(
+        error instanceof Error ? error.message : "Falha na exportação.",
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
   async function output(html: boolean) {
     if (!editor) return;
     const escaped = document.createElement("span");
@@ -326,7 +365,10 @@ export default function Writer({
         <button
           className="primary"
           aria-label="Exportar"
-          onClick={() => show(true)}
+          onClick={() => {
+            setExportMessage("");
+            show(true);
+          }}
         >
           <Download />
           <span>Exportar</span>
@@ -375,8 +417,23 @@ export default function Writer({
         <Counter editor={editor} />
       </footer>
       {popup && (
-        <Modal title="Exportar documento" close={() => show(false)}>
-          <div className="options">
+        <Modal
+          title="Exportar documento"
+          close={() => {
+            if (!exporting) show(false);
+          }}
+        >
+          <fieldset className="options" disabled={exporting}>
+            <button onClick={() => exportWriter(false)}>
+              <FileText />
+              Documento Word (.docx)
+            </button>
+            {native && (
+              <button onClick={() => exportWriter(true)}>
+                <Download />
+                PDF com texto selecionável (.pdf)
+              </button>
+            )}
             <button onClick={() => output(false)}>
               <FileText />
               Texto simples (.txt)
@@ -394,7 +451,8 @@ export default function Writer({
               <Printer />
               Imprimir ou salvar como PDF
             </button>
-          </div>
+          </fieldset>
+          <p role="status">{exportMessage}</p>
         </Modal>
       )}
     </div>

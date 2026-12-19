@@ -69,6 +69,11 @@ enum Request {
         token: String,
     },
     Backup {},
+    SaveWriter {
+        pdf: bool,
+        filename: String,
+        encoded: String,
+    },
     Export {
         filename: String,
         text: String,
@@ -124,6 +129,36 @@ fn process(state: Shared, request: Request) -> std::result::Result<Value, Error>
                 store.pending = None;
             }
             Ok(Value::Null)
+        }
+        Request::SaveWriter {
+            filename,
+            encoded,
+            pdf,
+        } => {
+            use base64::{engine::general_purpose::STANDARD, Engine as _};
+            if encoded.len() > LIMIT.div_ceil(3) * 4 {
+                return Err(Error::TooLarge);
+            }
+            let bytes = STANDARD.decode(encoded).map_err(|_| Error::Validation)?;
+            let ext = if pdf {
+                if bytes.len() > LIMIT
+                    || !bytes.starts_with(b"%PDF-")
+                    || !bytes.trim_ascii_end().ends_with(b"%%EOF")
+                {
+                    return Err(Error::Validation);
+                }
+                "pdf"
+            } else {
+                if bytes.len() > 25 * 1024 * 1024 || !bytes.starts_with(b"PK\x03\x04") {
+                    return Err(Error::Validation);
+                }
+                "docx"
+            };
+            let Some(path) = choose(&filename, ext)? else {
+                return Ok(json!(false));
+            };
+            atomic_write(&path, &bytes)?;
+            Ok(json!(true))
         }
         Request::Backup {} => {
             if let Some(path) = choose(&format!("{}.veloa-backup.json", &now()[..10]), "json")? {
