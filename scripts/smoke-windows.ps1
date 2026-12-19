@@ -10,6 +10,7 @@ using System.Runtime.InteropServices;
 public static class OfficeWindow {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, int flags);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 }
@@ -46,7 +47,7 @@ function Save-OfficeScreen([string]$Name) {
 }
 function Get-OfficeControl([string]$Name) {
     $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$Name)
-    if ($Name -eq 'Notas de teste') {
+    if ($Name -in @('Notas de teste','Amostra legado')) {
         $withIcon = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,"Documento $Name")
         $condition = [System.Windows.Automation.OrCondition]::new($condition,$withIcon)
     }
@@ -83,6 +84,37 @@ function Send-OfficeKeys([string]$Keys) {
     [System.Windows.Forms.SendKeys]::SendWait($Keys)
     Start-Sleep -Milliseconds 350
 }
+function Select-OfficeBackup([string]$Path) {
+    Send-OfficeKeys '^o'
+    for ($i=0;$i -lt 45;$i++) {
+        $handle = [OfficeWindow]::GetForegroundWindow()
+        [uint32]$ownerId = 0
+        [void][OfficeWindow]::GetWindowThreadProcessId($handle,[ref]$ownerId)
+        if ($ownerId -eq $app.Id -and $handle -ne $window) { break }
+        Start-Sleep -Milliseconds 200
+    }
+    if ($ownerId -ne $app.Id -or $handle -eq $window) { throw 'O seletor não recebeu o foco' }
+    $picker = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    if ($picker.Current.ClassName -ne '#32770') { throw "Diálogo inesperado: $($picker.Current.ClassName)" }
+    Start-Sleep -Milliseconds 500
+    [System.Windows.Forms.Clipboard]::SetText((Resolve-Path $Path).Path)
+    if ([OfficeWindow]::GetForegroundWindow() -ne $handle) { throw 'Seletor perdeu o foco' }
+    [System.Windows.Forms.SendKeys]::SendWait('^a^v{ENTER}')
+    Start-Sleep -Seconds 1
+}
+function Test-OfficeProcesses {
+    $all = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name
+    $ids = @($app.Id)
+    do {
+        $next = @($all | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids } | Select-Object -ExpandProperty ProcessId)
+        $ids += $next
+    } while ($next.Count)
+    $names = @($all | Where-Object { $_.ProcessId -in $ids } | Select-Object -ExpandProperty Name -Unique)
+    Write-Output "Processos do produto: $($names -join ', ')"
+    if ('msedgewebview2.exe' -notin $names -or ($names -match '^(node|python.*|msedge|firefox|chrome|electron)\.exe$')) { throw 'Processos inesperados' }
+    $ports = @(Get-NetTCPConnection -State Listen | Where-Object { $_.OwningProcess -in $ids })
+    if ($ports.Count) { throw 'Porta aberta pela árvore do produto' }
+}
 function Stop-OfficeTest {
     if ($app -and !$app.HasExited) {
         Stop-Process -Id $app.Id -Force
@@ -92,7 +124,7 @@ function Stop-OfficeTest {
 }
 try {
     Start-OfficeTest
-    if (Get-NetTCPConnection -State Listen -OwningProcess $app.Id -ErrorAction SilentlyContinue) { throw 'Porta aberta pelo executável' }
+    Test-OfficeProcesses
     $second = Start-Process -FilePath $Executable -PassThru
     if (!$second.WaitForExit(10000) -or $second.ExitCode -ne 0 -or $app.HasExited) { throw 'Instância duplicada' }
     Save-OfficeScreen 'inicio'
@@ -121,6 +153,24 @@ try {
     Invoke-OfficeControl 'Notas de teste'
     [void](Get-OfficeControl 'Título do documento')
     Save-OfficeScreen 'editor-escuro'
+    Invoke-OfficeControl 'Voltar'
+    $invalid = Join-Path $env:RUNNER_TEMP 'invalido.json'
+    Set-Content -Path $invalid -Value '{' -Encoding ascii
+    Select-OfficeBackup $invalid
+    [void](Get-OfficeControl 'Arquivo ou operação inválida.')
+    Save-OfficeScreen 'erro'
+    Select-OfficeBackup 'tests/electron-v1.json'
+    [void](Get-OfficeControl 'Substituir tudo')
+    Save-OfficeScreen 'importacao'
+    Invoke-OfficeControl 'Substituir tudo'
+    Start-Sleep -Seconds 1
+    Invoke-OfficeControl 'Início'
+    Invoke-OfficeControl 'Amostra legado'
+    [void](Get-OfficeControl 'Título do documento')
+    Save-OfficeScreen 'migrado'
+    Stop-OfficeTest
+    node scripts/check-sqlite.mjs "$database" --migrated
+    if ($LASTEXITCODE) { throw 'Falha na migração do Electron' }
     Write-Output 'Instância única, criação, edição, persistência, encerramento forçado, reabertura e tema verificados.'
 } catch {
     if ($root -and !$app.HasExited) { Save-OfficeScreen 'diagnostico' }

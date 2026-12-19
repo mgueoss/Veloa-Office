@@ -11,8 +11,12 @@ try {
   assert.equal(rows.length, 1);
   const item = JSON.parse(rows[0].meta);
   const content = JSON.parse(rows[0].body);
-  assert.equal(item.name, "Notas de teste");
-  assert.equal(content.data.content[0].content[0].text, "Persistencia SQLite");
+  const migrated = process.argv.includes("--migrated");
+  assert.equal(item.name, migrated ? "Amostra legado" : "Notas de teste");
+  assert.equal(
+    content.data.content[0].content[0].text,
+    migrated ? "Conteúdo sintético do Electron" : "Persistencia SQLite",
+  );
   assert.ok(content.revision > 1);
   console.log("Título e texto confirmados na revisão", content.revision);
 } finally {
