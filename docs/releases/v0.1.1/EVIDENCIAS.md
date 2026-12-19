@@ -29,3 +29,22 @@ Use o SHA da aba Checks do PR para selecionar o artefato `veloa-office-windows-x
 ## Verificação dos instaladores
 
 A [execução 50519525999](https://github.com/mgueoss/Veloa-Office/actions/runs/50519525999) verificou o SHA-256 de cada instalador e do PE x64 extraído. O app abriu a janela e criou o SQLite. O teste de conexão ao depurador falhou. Os tamanhos observados nessa execução foram 11.531.264 bytes para o PE, 3.334.409 para o compacto e 299.474.404 para o offline. Os hashes específicos de cada commit estão no manifesto associado. O runner tinha acesso à rede.
+
+## Windows · artefatos verificados no PR #1
+
+[CI 50520242521](https://github.com/mgueoss/Veloa-Office/actions/runs/50520242521) · [Executável e instaladores](https://github.com/mgueoss/Veloa-Office/actions/runs/50520242521/artifacts/17322816535) · [Capturas originais](https://github.com/mgueoss/Veloa-Office/actions/runs/50520242521/artifacts/17322708042)
+
+SHA de integração 505ceea751d544d2a7a2dfb34e0f0e12684e2fe9, branch 90f84ba, 19/12/2026 17h58 UTC, Rust MSVC 1.94.0, Tauri CLI 2.13.1. Sem assinatura Authenticode. Tamanhos e SHA-256 lidos do manifesto da execução e conferidos pelo job de instalação. Os hashes identificam somente essa compilação.
+
+| Arquivo | Bytes | SHA-256 |
+|---|---:|---|
+| Veloa-Office-0.1.1-x64.exe | 11.531.264 | `798c74be9b4525ff4f1e0254d079d2f4717eeb58074521476f6da7160f5e8892` |
+| Veloa-Office-0.1.1-x64-compacto.exe | 3.331.503 | `f45d53c7d1af4bb191e3fc6b1d7b4785842c29ac07ce5d4f1929b47cfc5a0116` |
+| Veloa-Office-0.1.1-x64-offline.exe | 299.474.403 | `a7ba002d6a8ee31b1679eff44e57c5a5e73d34fb299ef53d941f3fed11dcfde5` |
+
+O ZIP de capturas baixado teve SHA-256 `21a1141dea239d5ca3c0e39023d41547897e82b7228edf17b0256db33a1d2bcb`, igual ao hash do upload. As quatro imagens foram extraídas sem edição.
+
+| Janela | Claro | Escuro |
+|---|---|---|
+| Início | [Primeiro acesso](windows/inicio.png) | [Recentes](windows/inicio-escuro.png) |
+| Editor | [Após Ctrl+S](windows/editor.png) | [Após encerrar e reabrir](windows/editor-escuro.png) |

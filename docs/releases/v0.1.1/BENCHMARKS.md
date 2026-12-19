@@ -46,3 +46,5 @@ Falta a comparação controlada na mesma máquina Windows 11 x64 com as duas edi
 ```
 
 4. Use o Windows Performance Recorder e análise de frames para distinguir eventos de entrada, próxima apresentação, quadros perdidos e inserção sintética. Registre p95 em 1 mil e 10 mil palavras, navegação, busca e favoritos em lista com mil arquivos, ida e volta de backup acima de 16 MiB e tempo de commit normal e sob carga. Informe p50, p95, desvio padrão e delta Native menos Electron, preservando os valores originais e dados sintéticos.
+
+O instalador compacto medido na execução Windows 50520242521 tem 3.331.503 bytes, cerca de 3,33 MB decimais ou 26,67 MB abaixo do alvo de 30 MB. A amostra única descreve o tamanho desse build. A variante offline com instalador do runtime mede 299.474.403 bytes.
