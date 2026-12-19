@@ -26,5 +26,5 @@ foreach ($variant in "compacto","offline") {
   }
   Write-Output "NSIS $variant instalado, PE x64 e SHA-256 verificados"
 }
-node scripts/smoke-native.mjs "$exe"
-if ($LASTEXITCODE) { throw "Falha no aplicativo instalado" }
+pwsh -NoProfile -STA -File ./scripts/smoke-windows.ps1 -Executable "$exe"
+if ($LASTEXITCODE) { throw "Falha no teste da janela instalada" }

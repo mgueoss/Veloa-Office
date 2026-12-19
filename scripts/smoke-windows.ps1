@@ -1,0 +1,128 @@
+# Somente em runner Windows descartável. Não enviar teclas a outras aplicações.
+param([Parameter(Mandatory)][string]$Executable)
+$ErrorActionPreference = 'Stop'
+$database = Join-Path $env:APPDATA 'com.veloalabs.office.native/office.sqlite'
+if (!$env:GITHUB_ACTIONS -or (Test-Path $database)) { throw 'Requer perfil de CI vazio' }
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class OfficeWindow {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, int flags);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
+'@
+[void][OfficeWindow]::SetProcessDPIAware()
+$folder = (New-Item -ItemType Directory -Force -Path release/screens).FullName
+function Start-OfficeTest {
+    $script:app = Start-Process -FilePath $Executable -PassThru
+    for ($i=0; $i -lt 100; $i++) {
+        $app.Refresh()
+        if ($app.HasExited) { throw "Processo encerrado com código $($app.ExitCode)" }
+        if ($app.MainWindowHandle -ne [IntPtr]::Zero -and (Test-Path $database)) { break }
+        Start-Sleep -Milliseconds 250
+    }
+    $script:window = $app.MainWindowHandle
+    if ($window -eq [IntPtr]::Zero -or !(Test-Path $database)) { throw 'Janela ou SQLite ausente' }
+    [void][OfficeWindow]::SetForegroundWindow($window)
+    $script:root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+    Start-Sleep -Seconds 2
+    Write-Output "Janela $($app.MainWindowTitle) aberta, SQLite disponível"
+}
+function Save-OfficeScreen([string]$Name) {
+    Start-Sleep -Milliseconds 500
+    $rect = $root.Current.BoundingRectangle
+    $image = [System.Drawing.Bitmap]::new([int]$rect.Width,[int]$rect.Height)
+    $g = [System.Drawing.Graphics]::FromImage($image)
+    $dc = $g.GetHdc()
+    try { $ok = [OfficeWindow]::PrintWindow($window,$dc,2) }
+    finally { $g.ReleaseHdc($dc); $g.Dispose() }
+    try {
+        if (!$ok) { throw 'PrintWindow falhou' }
+        $image.Save((Join-Path $folder "$Name.png"),[System.Drawing.Imaging.ImageFormat]::Png)
+    } finally { $image.Dispose() }
+}
+function Get-OfficeControl([string]$Name) {
+    $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$Name)
+    if ($Name -eq 'Notas de teste') {
+        $withIcon = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,"Documento $Name")
+        $condition = [System.Windows.Automation.OrCondition]::new($condition,$withIcon)
+    }
+    for ($i=0;$i -lt 30;$i++) {
+        $element = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+        if ($element) { return $element }
+        Start-Sleep -Milliseconds 250
+    }
+    $labels = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition) |
+       ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -First 40
+    throw "Controle '$Name' ausente. Janela de teste: $($labels -join ' | ')"
+}
+function Invoke-OfficeControl([string]$Name) {
+    $element = Get-OfficeControl $Name
+    $pattern = $null
+    while ($element -and !$element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$pattern) -and !$element.Current.IsKeyboardFocusable) {
+        $element = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($element)
+    }
+    if (!$element) { throw "Controle inativo: $Name" }
+    if ($pattern) {
+      $pattern.Invoke()
+    } else {
+      $element.SetFocus()
+      Send-OfficeKeys '{ENTER}'
+    }
+    Start-Sleep -Milliseconds 450
+}
+function Send-OfficeKeys([string]$Keys) {
+    if ([OfficeWindow]::GetForegroundWindow() -ne $window) {
+      [void][OfficeWindow]::SetForegroundWindow($window)
+      Start-Sleep -Milliseconds 400
+    }
+    if ([OfficeWindow]::GetForegroundWindow() -ne $window) { throw 'Janela de teste sem foco' }
+    [System.Windows.Forms.SendKeys]::SendWait($Keys)
+    Start-Sleep -Milliseconds 350
+}
+function Stop-OfficeTest {
+    if ($app -and !$app.HasExited) {
+        Stop-Process -Id $app.Id -Force
+        [void]$app.WaitForExit(10000)
+        Start-Sleep -Seconds 2
+    }
+}
+try {
+    Start-OfficeTest
+    if (Get-NetTCPConnection -State Listen -OwningProcess $app.Id -ErrorAction SilentlyContinue) { throw 'Porta aberta pelo executável' }
+    $second = Start-Process -FilePath $Executable -PassThru
+    if (!$second.WaitForExit(10000) -or $second.ExitCode -ne 0 -or $app.HasExited) { throw 'Instância duplicada' }
+    Save-OfficeScreen 'inicio'
+    Send-OfficeKeys '^k'
+    [void](Get-OfficeControl 'Pesquisar arquivos')
+    Send-OfficeKeys '^n'
+    $title = Get-OfficeControl 'Título do documento'
+    $title.SetFocus()
+    Send-OfficeKeys '^aNotas de teste'
+    Send-OfficeKeys '{ENTER}'
+    Send-OfficeKeys 'Persistencia SQLite'
+    Send-OfficeKeys '^s'
+    Start-Sleep -Seconds 1
+    Save-OfficeScreen 'editor'
+    Stop-OfficeTest
+    node scripts/check-sqlite.mjs "$database"
+    if ($LASTEXITCODE) { throw 'Revisão ausente após encerramento forçado' }
+    Start-OfficeTest
+    Invoke-OfficeControl 'Notas de teste'
+    [void](Get-OfficeControl 'Título do documento')
+    Invoke-OfficeControl 'Voltar'
+    Invoke-OfficeControl 'Preferências'
+    Invoke-OfficeControl 'Escuro'
+    Invoke-OfficeControl 'Início'
+    Save-OfficeScreen 'inicio-escuro'
+    Invoke-OfficeControl 'Notas de teste'
+    [void](Get-OfficeControl 'Título do documento')
+    Save-OfficeScreen 'editor-escuro'
+    Write-Output 'Instância única, criação, edição, persistência, encerramento forçado, reabertura e tema verificados.'
+} catch {
+    if ($root -and !$app.HasExited) { Save-OfficeScreen 'diagnostico' }
+    throw
+} finally { Stop-OfficeTest }
