@@ -1,15 +1,27 @@
-import { getSchema, type JSONContent } from "@tiptap/core";
+import { pageSchema } from "./writer/page";
+import { Extension, getSchema, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
 import { z } from "zod";
 export const extensions = [
+  Extension.create({
+    name: "writerPage",
+    addGlobalAttributes() {
+      return [
+        {
+          types: ["doc"],
+          attributes: { page: { default: null, rendered: false } },
+        },
+      ];
+    },
+  }),
   StarterKit.configure({
     link: false,
     code: false,
     codeBlock: false,
     blockquote: false,
     horizontalRule: false,
-    strike: false,
+
     trailingNode: false,
     heading: { levels: [1, 2, 3] },
   }),
@@ -40,8 +52,12 @@ const node = z.strictObject({
   text: z.string().min(1).optional(),
   attrs: z.unknown().optional(),
   marks: z
-    .array(z.strictObject({ type: z.enum(["bold", "italic", "underline"]) }))
-    .max(3)
+    .array(
+      z.strictObject({
+        type: z.enum(["bold", "italic", "underline", "strike"]),
+      }),
+    )
+    .max(4)
     .optional(),
   content: z.array(z.unknown()).optional(),
 });
@@ -61,7 +77,9 @@ export function checkDoc(data: JSONContent) {
       throw Error("Estrutura inválida.");
     if (n.type === "heading") heading.parse(n.attrs);
     else if (n.attrs !== undefined) {
-      if (n.type === "paragraph") attrs.parse(n.attrs);
+      if (n.type === "doc")
+        z.strictObject({ page: pageSchema.nullable() }).parse(n.attrs);
+      else if (n.type === "paragraph") attrs.parse(n.attrs);
       else if (n.type === "orderedList") list.parse(n.attrs);
       else throw Error("Atributos inválidos.");
     }

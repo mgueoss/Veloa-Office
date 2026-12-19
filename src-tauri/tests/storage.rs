@@ -226,3 +226,77 @@ fn folder_trash_restore_duplicate_and_cascade() {
     }
     assert_eq!(snapshot(&db).unwrap()["data"]["contents"], json!([]));
 }
+#[test]
+fn writer_upgrade_copy_and_rollback() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("old.sqlite");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(include_str!("../src/001.sql")).unwrap();
+    let b = parse_backup(LEGACY).unwrap();
+    let n = &b["data"]["nodes"][0];
+    let c = &b["data"]["contents"][0];
+    let id = n["id"].as_str().unwrap();
+    db.execute("INSERT INTO nodes VALUES(?1,NULL,?2)", [id, &n.to_string()])
+        .unwrap();
+    db.execute("INSERT INTO contents VALUES(?1,?2)", [id, &c.to_string()])
+        .unwrap();
+    db.execute("INSERT INTO drafts VALUES(?1,'{}')", [id])
+        .unwrap();
+    assert!(open(&path).is_err());
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    db.execute(
+        "UPDATE drafts SET payload=?1",
+        [json!({"revision":1,"name":"Pendente","data":c["data"]}).to_string()],
+    )
+    .unwrap();
+    drop(db);
+    let mut db = open(&path).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    let doc = call(&mut db, json!({"op":"open","id":id})).unwrap();
+    assert_eq!(doc["content"], *c);
+    assert_eq!(doc["draft"]["name"], "Pendente");
+    let mut data = c["data"].clone();
+    data["attrs"] = json!({"page":{"version":2,"paper":"LETTER","landscape":true,"top":30,"left":30,"right":20,"bottom":20,"header":"Ensaio","footer":"","numbered":true}});
+    let mut edit = json!({"id":id,"name":n["name"],"original":n["name"],"epoch":doc["epoch"],"revision":c["revision"],"data":data});
+    call(&mut db, json!({"op":"draft","edit":edit})).unwrap();
+    drop(db);
+    let mut db = open(&path).unwrap();
+    assert_eq!(
+        call(&mut db, json!({"op":"open","id":id})).unwrap()["draft"]["data"],
+        data
+    );
+    edit["data"]["attrs"]["page"]["left"] = json!(0);
+    assert_eq!(
+        call(&mut db, json!({"op":"save","edit":edit})),
+        Err(Error::Validation)
+    );
+    edit["data"] = data.clone();
+    call(&mut db, json!({"op":"save","edit":edit})).unwrap();
+    drop(db);
+    let db = open(&path).unwrap();
+    let snap = snapshot(&db).unwrap();
+    assert_eq!(snap["version"], 2);
+    assert_eq!(snap["data"]["contents"][0]["data"], data);
+    let copies: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .filter(|f| f.file_name().to_string_lossy().contains("pre-writer"))
+        .collect();
+    assert_eq!(copies.len(), 2);
+    for copy in copies {
+        let db = rusqlite::Connection::open(copy.path()).unwrap();
+        assert_eq!(
+            db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+    }
+}

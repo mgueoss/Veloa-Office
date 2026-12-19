@@ -58,10 +58,32 @@ pub fn open(path: &Path) -> Result<Connection> {
     let mut db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(2))?;
     db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
+    if db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 1 {
+        let copy = path.with_extension(format!("pre-writer-{}.sqlite", uuid()));
+        db.execute("VACUUM INTO ?1", [copy.to_str().ok_or(Error::Permission)?])?;
+    }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     match tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? {
-        0 => tx.execute_batch(include_str!("001.sql"))?,
-        1 => (),
+        0 => {
+            tx.execute_batch(include_str!("001.sql"))?;
+            tx.execute_batch(include_str!("002.sql"))?;
+        }
+        1 => {
+            for table in ["contents", "drafts"] {
+                let sql = format!("SELECT payload FROM {table}");
+                let mut stmt = tx.prepare(&sql)?;
+                let mut records = stmt.query([])?;
+                while let Some(row) = records.next()? {
+                    let record: V = serde_json::from_str(&row.get::<_, String>(0)?)?;
+                    if table == "contents" {
+                        require(record["schemaVersion"] == 1)?;
+                    }
+                    document(&record["data"])?;
+                }
+            }
+            tx.execute_batch(include_str!("002.sql"))?;
+        }
+        2 => (),
         _ => return Err(Error::Unavailable),
     }
     tx.commit()?;
@@ -107,7 +129,7 @@ fn epoch(db: &Connection) -> Result<String> {
 }
 pub fn snapshot(db: &Connection) -> Result<V> {
     let data = json!({"nodes":rows(db,"SELECT payload FROM nodes ORDER BY id")?,"contents":rows(db,"SELECT payload FROM contents ORDER BY id")?,"settings":prefs(db)?});
-    let v = json!({"format":"veloa-office-backup","version":1,"createdAt":now(),"data":data});
+    let v = json!({"format":"veloa-office-backup","version":2,"createdAt":now(),"data":data});
     if serde_json::to_vec(&v)?.len() > LIMIT {
         return Err(Error::TooLarge);
     }
@@ -239,7 +261,7 @@ fn create(db: &Connection, kind: &str, parent: Option<String>, title: &str, data
         document(&data)?;
         put_body(
             db,
-            &json!({"nodeId":key,"editorType":"docs","schemaVersion":1,"updatedAt":t,"revision":1,"data":data}),
+            &json!({"nodeId":key,"editorType":"docs","schemaVersion":2,"updatedAt":t,"revision":1,"data":data}),
         )?;
     }
     Ok(json!(key))
@@ -348,6 +370,7 @@ fn edit(db: &Connection, e: Edit, draft: bool) -> Result<V> {
     n["name"] = json!(e.name);
     n["updatedAt"] = json!(t);
     n["revision"] = json!(n["revision"].as_u64().ok_or(Error::Validation)? + 1);
+    c["schemaVersion"] = json!(2);
     c["data"] = e.data;
     c["updatedAt"] = json!(t);
     c["revision"] = json!(e.revision + 1);

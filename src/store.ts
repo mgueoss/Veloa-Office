@@ -24,7 +24,7 @@ export const item = z.strictObject({
 export const body = z.strictObject({
   nodeId: uuid,
   editorType: z.literal("docs"),
-  schemaVersion: z.literal(1),
+  schemaVersion: z.union([z.literal(1), z.literal(2)]),
   revision,
   data: z.custom<JSONContent>((x) => !!x && typeof x === "object"),
   updatedAt: date,
@@ -49,7 +49,18 @@ db.version(1).stores({
   settings: "",
   meta: "",
 });
-db.on("populate", () => db.meta.put("1", "schema"));
+db.version(2)
+  .stores({ contents: "nodeId,schemaVersion" })
+  .upgrade(async (tx) => {
+    await tx
+      .table("contents")
+      .toCollection()
+      .each((row) => {
+        body.parse(row);
+      });
+    await tx.table("meta").put("2", "schema");
+  });
+db.on("populate", () => db.meta.put("2", "schema"));
 export const untitled = "Documento sem título";
 export const now = () => new Date().toISOString();
 export const normalize = (s: string) =>
@@ -104,7 +115,7 @@ export function create(
       await db.contents.add({
         nodeId: id,
         editorType: "docs",
-        schemaVersion: 1,
+        schemaVersion: 2,
         revision: 1,
         data,
         updatedAt: t,
@@ -220,7 +231,13 @@ export function save(s: Snapshot, name: string, data: JSONContent) {
     )
       throw new Conflict("Outra versão foi salva.");
     const updatedAt = now(),
-      content = { ...c, data, updatedAt, revision: c.revision + 1 };
+      content = {
+        ...c,
+        schemaVersion: 2 as const,
+        data,
+        updatedAt,
+        revision: c.revision + 1,
+      };
     await db.contents.put(content);
     await db.nodes.put(
       item.parse({ ...n, name, updatedAt, revision: n.revision + 1 }),

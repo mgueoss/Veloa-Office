@@ -14,7 +14,7 @@ import { checkDoc } from "./schema";
 export const limit = 64 * 1024 * 1024;
 const envelope = z.strictObject({
   format: z.literal("veloa-office-backup"),
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   createdAt: z.iso.datetime(),
   data: z.strictObject({
     nodes: z.array(item).max(20000),
@@ -38,13 +38,16 @@ export function validate(raw: unknown) {
     parents(n, m);
     if ((n.kind === "doc") !== ids.has(n.id)) throw Error("Relação inválida.");
   }
-  for (const c of contents) checkDoc(c.data);
+  for (const c of contents) {
+    if (c.schemaVersion > b.version) throw Error("Versão incompatível.");
+    checkDoc(c.data);
+  }
   return b;
 }
 export function snapshot() {
   return db.transaction("r", db.tables, async () => ({
     format: "veloa-office-backup" as const,
-    version: 1 as const,
+    version: 2 as const,
     createdAt: now(),
     data: {
       nodes: await db.nodes.toArray(),

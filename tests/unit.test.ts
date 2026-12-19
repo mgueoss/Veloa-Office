@@ -150,3 +150,23 @@ it("debounce, fila serial e nova tentativa", async () => {
     vi.useRealTimers();
   }
 });
+it("Writer converte v1 na edição, valida página e restaura v2", async () => {
+  const source = validate(fixture);
+  await replace(source);
+  const id = source.data.nodes[0].id,
+    s = await openDoc(id);
+  const page = {
+    ...(await import("../src/writer/page")).defaultPage,
+    header: "Educação",
+    landscape: true,
+  };
+  const data = { ...s.content.data, attrs: { page } };
+  await save(s, s.name, data);
+  const copy = validate(await snapshot());
+  expect(copy.version).toBe(2);
+  expect(copy.data.contents[0].schemaVersion).toBe(2);
+  await replace(copy);
+  expect((await openDoc(id)).content.data).toEqual(data);
+  copy.data.contents[0].data.attrs!.page.top = 0;
+  expect(() => validate(copy)).toThrow();
+});

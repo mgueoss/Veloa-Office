@@ -106,14 +106,56 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
         for m in marks.as_array().ok_or(Error::Validation)? {
             fields(m, &["type"])?;
             let t = string(m, "type")?;
-            require(matches!(t, "bold" | "italic" | "underline") && seen.insert(t))?;
+            require(matches!(t, "bold" | "italic" | "underline" | "strike") && seen.insert(t))?;
         }
     }
     if let Some(a) = obj.get("attrs") {
         let attrs = a.as_object().ok_or(Error::Validation)?;
-        require(matches!(tag, "heading" | "paragraph" | "orderedList"))?;
+        if tag == "doc" {
+            fields(a, &["page"])?;
+        }
+        require(matches!(
+            tag,
+            "doc" | "heading" | "paragraph" | "orderedList"
+        ))?;
         for (key, value) in attrs {
             require(match (tag, key.as_str()) {
+                ("doc", "page") => {
+                    if !value.is_null() {
+                        fields(
+                            value,
+                            &[
+                                "version",
+                                "paper",
+                                "landscape",
+                                "top",
+                                "right",
+                                "bottom",
+                                "left",
+                                "header",
+                                "footer",
+                                "numbered",
+                            ],
+                        )?;
+                        require(
+                            value["version"] == 2
+                                && matches!(string(value, "paper")?, "A4" | "LETTER")
+                                && value["landscape"].is_boolean()
+                                && value["numbered"].is_boolean(),
+                        )?;
+                        for k in ["top", "right", "bottom", "left"] {
+                            require(matches!(value[k].as_u64(), Some(15..=50)))?;
+                        }
+                        for k in ["header", "footer"] {
+                            let line = string(value, k)?;
+                            require(
+                                line.encode_utf16().count() <= 48
+                                    && !line.chars().any(char::is_control),
+                            )?;
+                        }
+                    }
+                    true
+                }
                 ("heading", "level") => matches!(value.as_u64(), Some(1..=3)),
                 ("heading" | "paragraph", "textAlign") => {
                     value.is_null()
@@ -165,7 +207,11 @@ pub fn document(v: &V) -> Result<()> {
 }
 pub fn backup(v: &V) -> Result<()> {
     fields(v, &["format", "version", "createdAt", "data"])?;
-    require(v["version"] == 1 && v["format"] == "veloa-office-backup" && time(&v["createdAt"]))?;
+    require(
+        matches!(v["version"].as_u64(), Some(1 | 2))
+            && v["format"] == "veloa-office-backup"
+            && time(&v["createdAt"]),
+    )?;
     let d = &v["data"];
     fields(d, &["nodes", "contents", "settings"])?;
     preferences(&d["settings"])?;
@@ -198,7 +244,7 @@ pub fn backup(v: &V) -> Result<()> {
             ],
         )?;
         require(
-            c["schemaVersion"] == json!(1)
+            (c["schemaVersion"] == json!(1) || (v["version"] == 2 && c["schemaVersion"] == 2))
                 && c["editorType"] == "docs"
                 && revision(&c["revision"])
                 && time(&c["updatedAt"])
