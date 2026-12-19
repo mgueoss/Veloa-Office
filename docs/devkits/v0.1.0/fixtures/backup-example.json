@@ -1,0 +1,37 @@
+{
+  "format": "veloa-office-backup",
+  "version": 1,
+  "createdAt": "2026-12-19T00:00:00.000Z",
+  "data": {
+    "nodes": [
+      {
+        "id": "2d9c0e05-075d-45cd-b6f1-e9d8589d0dd1",
+        "kind": "doc",
+        "name": "Documento de exemplo",
+        "parentId": null,
+        "createdAt": "2026-12-19T00:00:00.000Z",
+        "updatedAt": "2026-12-19T00:00:00.000Z",
+        "lastOpenedAt": null,
+        "favorite": false,
+        "trashedAt": null,
+        "revision": 1
+      }
+    ],
+    "contents": [
+      {
+        "nodeId": "2d9c0e05-075d-45cd-b6f1-e9d8589d0dd1",
+        "editorType": "docs",
+        "schemaVersion": 1,
+        "revision": 1,
+        "data": {
+          "type": "doc",
+          "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "Olá, Veloa Office!"}]}
+          ]
+        },
+        "updatedAt": "2026-12-19T00:00:00.000Z"
+      }
+    ],
+    "settings": {"theme": "system", "locale": "pt-BR"}
+  }
+}

@@ -17,3 +17,11 @@ Entregar incrementalmente uma suíte real de produtividade. A versão 0.1.0 se l
 - Execute lint, typecheck, testes unitários, testes de UI, build e verificação offline, quando o ambiente permitir. Reporte o que não foi executado e por quê.
 - Não prometa 60/120 FPS ou latência sem medições; registre ambiente, cenário e valores observados.
 - Documente mudanças, comandos reproduzíveis e limitações com honestidade.
+
+## Contexto permanente e continuidade
+
+- Leia o DevKit preservado em `docs/devkits/v0.1.0/` e o [guia de desenvolvimento](docs/DESENVOLVIMENTO.md) antes de mudar arquitetura, dados, distribuição ou CI. Preserve DevKits anteriores e adicione novas versões em pastas próprias.
+- A tag `v0.1.0` registra a Foundation original. Trabalhe em branches específicas e preserve commits, tags e documentos históricos. O repositório autorizado para este projeto é `mgueoss/veloa-office`, com visibilidade privada. Confirme o destino e a visibilidade antes de qualquer envio. Nunca publique em repositório público.
+- Execute `bash scripts/setup-codex.sh` no setup do Codex Cloud. Use o lockfile e os comandos documentados para validar alterações. Nunca armazene segredos, perfis de navegador ou arquivos pessoais no Git.
+- `src/` é a aplicação web e a fonte do pacote Windows. `desktop/` contém apenas a camada de distribuição Electron. Preserve isolamento do renderer, sandbox, Node desativado e a origem local persistente. Migrações de origem ou de dados exigem plano de recuperação e testes.
+- Os workflows usam permissões de leitura e publicam apenas artefatos de execução no repositório privado. Nunca envie pacotes a uma release, distribua binários externamente ou configure assinatura sem autorização.
