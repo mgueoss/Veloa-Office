@@ -1,10 +1,15 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Sun, Moon, Monitor, Download, Upload } from "lucide-react";
-import { db, type Prefs } from "./store";
+import { type Prefs } from "./store";
 import { dateText, errorText, Modal } from "./ui";
+import { useLocation } from "react-router-dom";
+import { storage, native, office, refresh } from "./storage";
 import type { Backup } from "./backup";
 import { download } from "./download";
 export default function Settings({ prefs }: { prefs: Prefs }) {
+  const { key, search } = useLocation();
+  const [token, stage] = useState<string>(),
+    [source, origin] = useState("Web ou Electron");
   const [pending, set] = useState<Backup>(),
     [busy, wait] = useState(false),
     [msg, say] = useState("");
@@ -21,26 +26,47 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
   }
   function exportAll() {
     void run(async () => {
+      if (native) {
+        await office({ kind: "backup" });
+        return;
+      }
       const { snapshot, validate, limit } = await import("./backup");
       const b = await snapshot();
       const blob = new Blob([JSON.stringify(b)], { type: "application/json" });
       if (blob.size > limit)
-        say(
-          "Backup acima de 16 MiB. A restauração excede o limite desta versão.",
+        throw Error(
+          "Backup acima de 64 MiB. Exporte os documentos individualmente.",
         );
-      else
-        try {
-          validate(b);
-        } catch {
-          say(
-            "Dados fora dos limites de restauração. Preserve o arquivo e os originais.",
-          );
-        }
+      try {
+        validate(b);
+      } catch {
+        throw Error(
+          "Dados acima dos limites de restauração. Exporte documentos individuais.",
+        );
+      }
       download(b.createdAt.slice(0, 10) + ".veloa-backup.json", blob);
     });
   }
-  function load(file: File) {
+  function load(file?: File) {
     void run(async () => {
+      if (
+        file &&
+        ((native && !file.name.toLowerCase().endsWith(".json")) ||
+          file.size > 64 * 1024 * 1024)
+      )
+        throw Error("Selecione um backup .json de até 64 MiB.");
+      let input: Blob | undefined = file;
+      if (native) {
+        const selection = await office<{ token: string; text: string } | null>(
+          file
+            ? { kind: "dropBackup", text: await file.text() }
+            : { kind: "pick" },
+        );
+        if (!selection) return;
+        stage(selection.token);
+        input = new Blob([selection.text]);
+      }
+      if (!input) return;
       const worker = new Worker(
         new URL("./validate.worker.ts", import.meta.url),
         { type: "module" },
@@ -49,11 +75,11 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
         const result = await new Promise<Backup | null>((resolve) => {
           worker.onmessage = (e) => resolve(e.data);
           worker.onerror = () => resolve(null);
-          worker.postMessage(file);
+          worker.postMessage(input);
         });
         if (!result)
           throw Error(
-            "Backup inválido, incompatível ou acima de 16 MiB. Nada foi alterado.",
+            "Backup inválido, incompatível ou acima de 64 MiB. Nada foi alterado.",
           );
         set(result);
       } finally {
@@ -61,9 +87,24 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
       }
     });
   }
+  function pick() {
+    if (native) load();
+    else document.getElementById("import")?.click();
+  }
+  useEffect(() => {
+    if (search === "?import=1") pick();
+  }, [key, search]);
   const status = <p role="status">{busy ? "Processando…" : msg}</p>;
   return (
-    <div className="settings">
+    <div
+      className="settings"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (!busy && !pending && e.dataTransfer.files.length === 1)
+          load(e.dataTransfer.files[0]);
+      }}
+    >
       <section>
         <h2>Aparência</h2>
         <div className="flex flex-wrap gap-2">
@@ -80,7 +121,7 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
               aria-pressed={prefs.theme === theme}
               onClick={() =>
                 run(async () => {
-                  await db.settings.put({ ...prefs, theme }, "prefs");
+                  await storage.setPreferences({ ...prefs, theme });
                 })
               }
             >
@@ -93,20 +134,18 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
       <section>
         <h2>Dados neste dispositivo</h2>
         <p>
-          Seus arquivos ficam apenas neste perfil do navegador. Limpar os dados
-          do site pode apagá-los. Guarde cópias em um local seguro. O backup
-          inclui a lixeira e as preferências e não é criptografado.
+          {native
+            ? "O Veloa usa SQLite neste computador. Para migrar, exporte o backup JSON no navegador ou no Electron antigo. Você também pode soltar o arquivo aqui."
+            : "Seus arquivos ficam apenas neste perfil do navegador. Limpar os dados do site pode apagá-los."}{" "}
+          Guarde cópias em um local seguro. O backup inclui a lixeira e as
+          preferências e não é criptografado.
         </p>
         <div className="flex flex-wrap gap-2">
           <button className="primary" disabled={busy} onClick={exportAll}>
             <Download />
             Exportar backup
           </button>
-          <button
-            disabled={busy}
-            className="bordered"
-            onClick={() => document.getElementById("import")?.click()}
-          >
+          <button disabled={busy} className="bordered" onClick={pick}>
             <Upload />
             Importar backup
           </button>
@@ -121,7 +160,7 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
               e.target.value = "";
             }}
           />
-          {navigator.storage?.persist && (
+          {!native && navigator.storage?.persist && (
             <button
               onClick={() =>
                 run(async () =>
@@ -139,7 +178,7 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
         </div>
         {!pending && status}
       </section>
-      <p>Veloa Office · 0.1.0 Foundation · VeloaLabs</p>
+      <p>Veloa Office · 0.1.1 {native ? "Native" : "Web"} · VeloaLabs</p>
       {pending && (
         <Modal title="Substituir todos os dados?" close={() => set(undefined)}>
           <p>
@@ -147,6 +186,22 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
             {pending.data.nodes.length} itens. Esta ação substituirá arquivos,
             lixeira e preferências atuais sem opção de desfazer. Feche os outros
             editores antes de continuar.
+          </p>
+          <label>
+            Origem informada{" "}
+            <select value={source} onChange={(e) => origin(e.target.value)}>
+              {["Web ou Electron", "Navegador", "Electron 0.1.0", "Native"].map(
+                (n) => (
+                  <option key={n}>{n}</option>
+                ),
+              )}
+            </select>
+          </label>
+          <p>
+            {pending.data.contents.length} documentos e{" "}
+            {pending.data.nodes.length - pending.data.contents.length} pastas.{" "}
+            {native &&
+              "Uma cópia de segurança será gravada junto ao banco antes da substituição."}
           </p>
           {status}
           <button disabled={busy} onClick={exportAll}>
@@ -159,9 +214,23 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
               disabled={busy}
               onClick={() =>
                 run(async () => {
-                  await (await import("./backup")).replace(pending);
+                  if (native) {
+                    const result = await office<{
+                      hash: string;
+                      backup: string;
+                    }>({ kind: "restore", token });
+                    refresh();
+                    say(
+                      "Backup restaurado e conferido. Cópia anterior em " +
+                        result.backup +
+                        " · SHA-256 " +
+                        result.hash,
+                    );
+                  } else {
+                    await (await import("./backup")).replace(pending);
+                    say("Backup restaurado.");
+                  }
                   set(undefined);
-                  say("Backup restaurado.");
                 })
               }
             >

@@ -91,7 +91,7 @@ fn choose(filename: &str, ext: &str) -> Result<Option<PathBuf>> {
     }
     Ok(path)
 }
-fn process(state: Shared, request: Request) -> Result<Value> {
+fn process(state: Shared, request: Request) -> std::result::Result<Value, Error> {
     let lock = || state.lock().map_err(|_| Error::Unavailable);
     match request {
         Request::Storage { operation } => execute(lock()?.db()?, operation),
@@ -139,7 +139,10 @@ fn process(state: Shared, request: Request) -> Result<Value> {
     }
 }
 #[tauri::command]
-async fn office(state: tauri::State<'_, Shared>, request: Request) -> Result<Value> {
+async fn office(
+    state: tauri::State<'_, Shared>,
+    request: Request,
+) -> std::result::Result<Value, Error> {
     let shared = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || process(shared, request))
         .await
