@@ -8,7 +8,7 @@ foreach ($variant in "compacto","offline") {
         pnpm run build:windows
     } else {
         # Apenas a instalação do runtime difere. Empacote o mesmo PE.
-        pnpm exec tauri bundle --config src-tauri/offline.json --bundles nsis
+        pnpm exec tauri bundle --config src-tauri/offline.json --bundles nsis --no-binary-patching
     }
     if ($LASTEXITCODE) { throw "Erro no build $variant" }
     $nsis = @(Get-ChildItem "$target/bundle/nsis/*-setup.exe")
