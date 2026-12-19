@@ -1,4 +1,8 @@
-# Veloa Office 0.1.1 · Native
+# Veloa Office 0.2.0 · Writer em desenvolvimento
+
+O [primeiro checkpoint](docs/releases/v0.2.0/RELATORIO.md) acrescenta exportação DOCX básica e PDF direto para Windows. O editor continua em fluxo contínuo. Consulte o [subconjunto DOCX](docs/releases/v0.2.0/COMPATIBILIDADE-DOCX.md) antes de exportar.
+
+## Base Native 0.1.1
 
 Editor e central de arquivos da VeloaLabs em português. O desktop usa Tauri 2, WebView2 e SQLite. A edição Web continua com IndexedDB e cache offline. Nenhuma conta é necessária. Cada instalação ou perfil tem sua própria base local.
 

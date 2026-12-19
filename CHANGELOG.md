@@ -1,5 +1,11 @@
 # Histórico de alterações
 
+## 0.2.0 · Writer em desenvolvimento
+
+- Corrigida a sequência de teclado para importar backups no teste Windows.
+- Primeira exportação DOCX e geração de PDF selecionável com fonte local e paginação.
+- Provas de conversão com Poppler e python-docx.
+
 ## 0.1.1 · Native · candidata
 
 - O desktop passou a usar Tauri 2, WebView2 e SQLite com transações, revisões e rascunhos recuperáveis. A Web mantém Dexie, IndexedDB e PWA.
