@@ -1,0 +1,27 @@
+# Evidências da candidata
+
+## Web · imagens e arquivos reais
+
+Capturas Playwright com conteúdo de teste. O PDF foi gerado pelo Chromium. Os arquivos da Foundation em `evidencias/` permanecem separados.
+
+| Tela | Claro | Escuro |
+|---|---|---|
+| Início | [Arquivos](web/home-claro.png) | [Arquivos](web/home-escuro.png) |
+| Editor | [Documento](web/docs-claro.png) | [Documento](web/docs-escuro.png) |
+
+[Primeiro acesso](web/inicio.png) · [Início estreito](web/mobile-inicio.png) · [Editor estreito](web/mobile-docs.png) · [PDF](web/impressao.pdf) · [Amostras](web/amostras/)
+
+Os arquivos [Web](../../../tests/web-v1.json) e [Electron](../../../tests/electron-v1.json) foram exportados com dados sintéticos de perfis descartáveis. O shell Electron foi executado no Linux com origem 127.0.0.1:43927 e um diretório de dados isolado. O teste [foundation_exports_survive_migration_and_rollback](../../../src-tauri/tests/storage.rs) compara cada objeto de dados depois de reabrir a conexão. Os backups volumosos são gerados em teste e não são versionados.
+
+## CI e artefatos
+
+Abra [as execuções da branch](https://github.com/mgueoss/Veloa-Office/actions/workflows/ci.yml?query=branch%3Afeature%2Fnative-0.1.1). O primeiro [job Windows](https://github.com/mgueoss/Veloa-Office/actions/runs/50516934587/job/155873435606) falhou por versão de Rust. Os [jobs seguintes](https://github.com/mgueoss/Veloa-Office/actions/runs/50517140000) ainda usavam o SQLite anterior à correção. Descarte os binários dessas execuções para uso final.
+
+Use o SHA da aba Checks do PR para selecionar o artefato `veloa-office-windows-x64-<SHA>`. É preciso entrar no GitHub, abrir a execução e baixar o ZIP em Artifacts. A retenção configurada é de 30 dias. O pacote de uma execução bem-sucedida contém o executável x64, os instaladores compacto e offline, `manifest.json` com data, ferramentas, tamanhos e commit, `SHA256SUMS.txt` e capturas do WebView2 em `screens/`. A CI não assina os binários nem cria release. Confira o resultado do job antes do uso.
+
+## Dependências e segurança
+
+- [pnpm audit](pnpm-audit.json) sem alertas de vulnerabilidade nos 651 pacotes informados. ESLint atualizado para 10.17.0. [Inventário](licencas.tsv) gerado com `pnpm licenses list --prod --json` e `cargo metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc`. Inclui 70 entradas JS e 250 Rust, inclusive dependências Rust de build. Revise os textos de atribuição antes de distribuir.
+- A análise inicial do Cargo.lock identificou RUSTSEC-2026-0459 em libsqlite3-sys 0.35.0. A correção usa rusqlite 0.44.0 e libsqlite3-sys 0.41.0. A biblioteca time substituiu chrono. [cargo audit 0.23.0](cargo-audit.txt), base RustSec c5d0516f4, encontrou zero vulnerabilidades e três avisos de manutenção no lockfile completo. zbus_names, zvariant e zvariant_derive não constam na árvore Windows x64 filtrada. Acompanhe essas dependências transitivas.
+- Apenas a janela principal tem permissões para ouvir e remover eventos e destruir a janela durante o fechamento controlado. A navegação fica restrita à origem interna Tauri e novas janelas são recusadas. A CSP permite IPC interno e estilos locais, sem CDN. O backend aceita operações tipadas, sem SQL, shell ou caminho genérico vindo da interface. O usuário escolhe os arquivos por diálogo. O conteúdo solto é validado. Acesso ao banco e cópias automáticas usam o diretório da aplicação.
+- O workflow usa SHAs de actions fixados, `contents: read`, sem segredo de assinatura e sem `pull_request_target`. O teste de Windows ativa temporariamente o protocolo de depuração no runner descartável. O executável normal não habilita essa porta.

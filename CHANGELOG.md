@@ -1,5 +1,13 @@
 # Histórico de alterações
 
+## 0.1.1 · Native · candidata
+
+- O desktop passou a usar Tauri 2, WebView2 e SQLite com transações, revisões e rascunhos recuperáveis. A Web mantém Dexie, IndexedDB e PWA.
+- A migração importa backups v1 com confirmação. No desktop, a restauração cria uma cópia de segurança e verifica a base reaberta. O limite do arquivo passou a 64 MiB.
+- O editor ganhou atalhos de desktop, foco inicial sem temporizador e diálogos nativos para os arquivos. A janela usa controles do sistema.
+- A CI testa Web e SQLite, empacota as duas variantes NSIS e exercita o aplicativo instalado em Windows x64. As limitações de validação estão no [relatório](docs/releases/v0.1.1/RELATORIO.md).
+- O histórico em `2b4f2ab` preserva a edição Electron e sua origem de migração.
+
 ## 0.1.0 · Foundation
 
 Primeira implementação para revisão da VeloaLabs.
