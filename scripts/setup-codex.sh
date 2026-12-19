@@ -28,5 +28,5 @@ if ! command -v rustup >/dev/null; then
   echo "Instale rustup pelo site rustup.rs antes de executar o setup Native." >&2
   exit 1
 fi
-rustup toolchain install 1.93.0 --profile minimal --component rustfmt,clippy
+rustup toolchain install 1.94.0 --profile minimal --component rustfmt,clippy
 cargo fetch --manifest-path src-tauri/Cargo.toml --locked --target "$(rustc -vV | awk '/^host:/ {print $2}')"

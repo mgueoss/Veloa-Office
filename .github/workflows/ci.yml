@@ -45,10 +45,10 @@ jobs:
         working-directory: src-tauri
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-      - run: rustup toolchain install 1.93.0 --profile minimal --component rustfmt,clippy
+      - run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt,clippy
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
         with:
-          key: cargo-${{ runner.os }}-1.93.0-${{ hashFiles('src-tauri/Cargo.lock') }}
+          key: cargo-${{ runner.os }}-1.94.0-${{ hashFiles('src-tauri/Cargo.lock') }}
           path: |
             ~/.cargo/registry
             src-tauri/target
@@ -67,10 +67,10 @@ jobs:
           node-version-file: .nvmrc
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
       - run: pnpm install --frozen-lockfile
-      - run: rustup toolchain install 1.93.0-x86_64-pc-windows-msvc --profile minimal --component rustfmt,clippy
+      - run: rustup toolchain install 1.94.0-x86_64-pc-windows-msvc --profile minimal --component rustfmt,clippy
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
         with:
-          key: cargo-${{ runner.os }}-1.93.0-${{ hashFiles('src-tauri/Cargo.lock') }}
+          key: cargo-${{ runner.os }}-1.94.0-${{ hashFiles('src-tauri/Cargo.lock') }}
           path: |
             ~/.cargo/registry
             src-tauri/target/release/deps
