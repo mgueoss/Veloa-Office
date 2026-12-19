@@ -300,3 +300,21 @@ fn writer_upgrade_copy_and_rollback() {
         );
     }
 }
+#[test]
+fn table_contract_survives_backup() {
+    let dir = tempdir().unwrap();
+    let mut db = open(&dir.path().join("writer")).unwrap();
+    let mut table: Value =
+        serde_json::from_slice(include_bytes!("../../tests/table.json")).unwrap();
+    let create =
+        |t: &Value| json!({"op":"create","kind":"doc","name":"Tabela","parent":null,"data":t});
+    call(&mut db, create(&table)).unwrap();
+    let copy = snapshot(&db).unwrap();
+    restore(&mut db, &copy, &dir.path().join("before")).unwrap();
+    assert_eq!(snapshot(&db).unwrap()["data"]["contents"][0]["data"], table);
+    table["content"][0]["content"][0]["content"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    assert_eq!(call(&mut db, create(&table)), Err(Error::Validation));
+}

@@ -205,7 +205,7 @@ export default function Home({
         Criar
         <ChevronDown className="ml-auto" />
       </button>
-      <OpenDocx parent={parentId} />
+      {section !== "settings" && <OpenDocx parent={parentId} />}
       <nav>
         {Object.entries(nav).map(([key, Icon]) => (
           <Link

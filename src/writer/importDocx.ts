@@ -44,6 +44,11 @@ export async function importDocx(file: Blob) {
     const parser = new SaxesParser({ xmlns: true }),
       stack: string[] = [],
       ids = new Set<string>();
+    let table: JSONContent | undefined,
+      row: JSONContent | undefined,
+      cell: JSONContent | undefined,
+      header = false;
+    const widths: number[] = [];
     let p: JSONContent | undefined,
       marks: { type: string }[] = [];
     parser.on("doctype", () => valid(false));
@@ -155,10 +160,41 @@ export async function importDocx(file: Blob) {
       } else if (name === "body") {
         valid(!body && parent === "document");
         body = true;
+      } else if (name === "tbl") {
+        valid(!table && parent === "body");
+        table = { type: "table", content: [] };
+        content.push(table);
+        widths.length = 0;
+      } else if (name === "gridCol" && table) {
+        const width = Math.round(Number(attr("w", word)) / 15);
+        widths.push(width > 0 && width <= 10000 ? width : 0);
+      } else if (name === "tr") {
+        valid(table && !row && parent === "tbl");
+        row = { type: "tableRow", content: [] };
+        table.content!.push(row);
+        header = false;
+      } else if (name === "tblHeader" && row) {
+        header = !["false", "off", "0"].includes(val);
+      } else if (name === "tc") {
+        valid(row && !cell && parent === "tr");
+        const width = widths[row.content!.length];
+        cell = {
+          type: header ? "tableHeader" : "tableCell",
+          attrs: {
+            colspan: 1,
+            rowspan: 1,
+            align: null,
+            colwidth: width ? [width] : null,
+          },
+          content: [],
+        };
+        row.content!.push(cell);
+      } else if (["vMerge", "hMerge", "gridSpan"].includes(name)) {
+        valid(false);
       } else if (name === "p") {
-        valid(parent === "body" && !p);
+        valid((parent === "body" || (parent === "tc" && cell)) && !p);
         p = { type: "paragraph", content: [] };
-        content.push(p);
+        (cell?.content ?? content).push(p);
       } else if (name === "pStyle" && p) {
         if (/^Heading[123]$/.test(val)) {
           p.type = "heading";
@@ -197,7 +233,6 @@ export async function importDocx(file: Blob) {
         p.content!.push({ type: "text", text: "\t" });
       else if (
         [
-          "tbl",
           "altChunk",
           "object",
           "drawing",
@@ -210,7 +245,7 @@ export async function importDocx(file: Blob) {
         ].includes(name)
       )
         throw Error(
-          "O DOCX contém tabelas, imagens, links ou objetos ainda incompatíveis.",
+          "O DOCX contém imagens, links ou objetos ainda incompatíveis.",
         );
       else if (!["document", "pPr", "rPr", "sectPr", "proofErr"].includes(name))
         warn("Propriedades omitidas ou adaptadas");
@@ -235,7 +270,11 @@ export async function importDocx(file: Blob) {
     parser.on("text", text);
     parser.on("cdata", text);
     parser.on("closetag", () => {
-      if (stack.pop() === "p") p = undefined;
+      const end = stack.pop();
+      if (end === "p") p = undefined;
+      if (end === "tc") cell = undefined;
+      if (end === "tr") row = undefined;
+      if (end === "tbl") table = undefined;
     });
     parser.write(xml).close();
     if (/^word\/(comments|footnotes|endnotes)/i.test(path))

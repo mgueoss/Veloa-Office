@@ -299,6 +299,13 @@ export default function Writer({
         "</title><body>" +
         DOMPurify.sanitize(editor.getHTML(), {
           ALLOWED_TAGS: [
+            "table",
+            "tr",
+            "th",
+            "td",
+            "tbody",
+            "colgroup",
+            "col",
             "p",
             "h1",
             "h2",

@@ -109,6 +109,10 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
             require(matches!(t, "bold" | "italic" | "underline" | "strike") && seen.insert(t))?;
         }
     }
+    if matches!(tag, "tableCell" | "tableHeader") {
+        let a = &v["attrs"];
+        require(a["colspan"] == 1 && a["rowspan"] == 1 && a.get("colwidth").is_some())?;
+    }
     if let Some(a) = obj.get("attrs") {
         let attrs = a.as_object().ok_or(Error::Validation)?;
         if tag == "doc" {
@@ -116,10 +120,20 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
         }
         require(matches!(
             tag,
-            "doc" | "heading" | "paragraph" | "orderedList"
+            "doc" | "heading" | "paragraph" | "orderedList" | "tableCell" | "tableHeader"
         ))?;
         for (key, value) in attrs {
             require(match (tag, key.as_str()) {
+                ("tableCell" | "tableHeader", "colspan" | "rowspan") => value == 1,
+                ("tableCell" | "tableHeader", "align") => {
+                    value.is_null() || matches!(value.as_str(), Some("left" | "right" | "center"))
+                }
+                ("tableCell" | "tableHeader", "colwidth") => {
+                    value.is_null()
+                        || value.as_array().is_some_and(|a| {
+                            a.len() == 1 && matches!(a[0].as_u64(), Some(1..=10000))
+                        })
+                }
                 ("doc", "page") => {
                     if !value.is_null() {
                         fields(
@@ -184,7 +198,23 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
         Some(c) => c.as_array().ok_or(Error::Validation)?.as_slice(),
     };
     require(match tag {
-        "doc" | "bulletList" | "orderedList" => !children.is_empty(),
+        "table" => {
+            let n = children
+                .first()
+                .and_then(|row| row["content"].as_array())
+                .ok_or(Error::Validation)?
+                .len();
+            (1..=100).contains(&n)
+                && children.len() <= 2000
+                && children.iter().all(|row| {
+                    row["content"]
+                        .as_array()
+                        .is_some_and(|cells| cells.len() == n)
+                })
+        }
+        "tableCell" | "tableHeader" | "tableRow" | "doc" | "bulletList" | "orderedList" => {
+            !children.is_empty()
+        }
         "listItem" => children.first().is_some_and(|c| c["type"] == "paragraph"),
         "heading" | "paragraph" => true,
         "text" | "hardBreak" => !obj.contains_key("content"),
@@ -193,8 +223,13 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
     for c in children {
         let ct = string(c, "type")?;
         require(match tag {
-            "doc" | "listItem" => {
-                matches!(ct, "paragraph" | "heading" | "bulletList" | "orderedList")
+            "table" => ct == "tableRow",
+            "tableRow" => matches!(ct, "tableCell" | "tableHeader"),
+            "doc" | "listItem" | "tableHeader" | "tableCell" => {
+                matches!(
+                    ct,
+                    "paragraph" | "heading" | "bulletList" | "orderedList" | "table"
+                )
             }
             "heading" | "paragraph" => matches!(ct, "text" | "hardBreak"),
             _ => ct == "listItem",

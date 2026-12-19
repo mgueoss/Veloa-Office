@@ -170,3 +170,32 @@ it("Writer converte v1 na edição, valida página e restaura v2", async () => {
   copy.data.contents[0].data.attrs!.page.top = 0;
   expect(() => validate(copy)).toThrow();
 });
+it("Dexie v1 reverte migração inválida e reabre a base íntegra em v2", async () => {
+  const { default: Dexie } = await import("dexie");
+  await db.delete();
+  const old = new Dexie("VeloaOffice");
+  old.version(1).stores({
+    nodes: "id,parentId,kind,updatedAt,lastOpenedAt,trashedAt",
+    contents: "nodeId",
+    settings: "",
+    meta: "",
+  });
+  const saved = fixture.data.contents[0];
+  await old.table("nodes").bulkAdd(fixture.data.nodes);
+  await old.table("contents").put({ ...saved, schemaVersion: 55 });
+  await old.table("meta").put("1", "schema");
+  old.close();
+  await expect(db.open()).rejects.toThrow();
+  await old.open();
+  expect(await old.table("meta").get("schema")).toBe("1");
+  expect((await old.table("contents").get(saved.nodeId)).schemaVersion).toBe(
+    55,
+  );
+  await old.table("contents").put(saved);
+  old.close();
+  await db.open();
+  expect(await db.meta.get("schema")).toBe("2");
+  db.close();
+  await db.open();
+  expect((await openDoc(saved.nodeId)).content).toEqual(saved);
+});

@@ -64,3 +64,35 @@ test("Página persiste e imprime em Carta paisagem com conteúdo contínuo", asy
   await p.getByText("Voltar à edição").click();
   await expect(p.locator(".tiptap")).toBeVisible();
 });
+test("Tabela variável, Tab, linha, coluna e reabertura", async ({
+  page: p,
+}) => {
+  await p.goto("./");
+  await p.locator(".cards button").first().click();
+  const button = (name: string) => p.getByRole("button", { name, exact: true });
+  await button("Tabela").click();
+  await p.getByLabel("Linhas").fill("2");
+  await p.getByLabel("Colunas").fill("4");
+  await button("Inserir tabela").click();
+  const table = p.locator(".tiptap table");
+  await expect(table.locator("th")).toHaveCount(4);
+  await table.locator("th").first().click();
+  await p.keyboard.type("Produto");
+  await p.keyboard.press("Tab");
+  await p.keyboard.type("Valor");
+  await expect(table.locator("th").nth(1)).toHaveText("Valor");
+  await table.locator("td").first().click();
+  await button("Tabela").click();
+  await button("Inserir linha").click();
+  await button("Tabela").click();
+  await button("Inserir coluna").click();
+  await expect(table.locator("tr")).toHaveCount(3);
+  await expect(table.locator("th")).toHaveCount(5);
+  await expect(p.getByText("Salvo neste dispositivo")).toBeVisible();
+  await p.reload();
+  await expect(table.locator("td")).toHaveCount(10);
+  await expect(table).toContainText("Produto");
+  await p.screenshot({ path: "evidencias/tabela.png" });
+  await p.getByLabel("Imprimir ou salvar como PDF").click();
+  await expect(p.locator(".sheet")).toContainText("Produto");
+});

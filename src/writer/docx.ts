@@ -29,7 +29,45 @@ function run(node: JSONContent) {
     "</w:t></w:r>"
   );
 }
-function paragraph(node: JSONContent) {
+function paragraph(node: JSONContent): string {
+  if (node.type === "table") {
+    const rows = node.content ?? [];
+    const grid = rows[0]?.content
+      ?.map(
+        (cell) =>
+          '<w:gridCol w:w="' +
+          Math.round((cell.attrs?.colwidth?.[0] ?? 120) * 15) +
+          '"/>',
+      )
+      .join("");
+    const borders = ["top", "bottom", "left", "right", "insideH", "insideV"]
+      .map((k) => "<w:" + k + ' w:val="single" w:sz="4"/>')
+      .join("");
+    return (
+      "<w:tbl><w:tblPr><w:tblBorders>" +
+      borders +
+      "</w:tblBorders></w:tblPr><w:tblGrid>" +
+      grid +
+      "</w:tblGrid>" +
+      rows
+        .map(
+          (row) =>
+            "<w:tr>" +
+            (row.content?.[0]?.type === "tableHeader"
+              ? "<w:trPr><w:tblHeader/></w:trPr>"
+              : "") +
+            row.content
+              ?.map(
+                (c) =>
+                  "<w:tc>" + c.content?.map(paragraph).join("") + "</w:tc>",
+              )
+              .join("") +
+            "</w:tr>",
+        )
+        .join("") +
+      "</w:tbl>"
+    );
+  }
   if (node.type !== "paragraph" && node.type !== "heading")
     throw Error(
       "Esta primeira exportação DOCX aceita parágrafos e títulos. Listas ainda não são suportadas.",

@@ -85,7 +85,7 @@ function Send-OfficeKeys([string]$Keys) {
     Start-Sleep -Milliseconds 350
 }
 function Select-OfficeBackup([string]$Path) {
-    Send-OfficeKeys '^o'
+    Invoke-OfficeControl 'Importar backup'
     Set-OfficeDialogPath (Resolve-Path $Path).Path
 }
 function Set-OfficeDialogPath([string]$Path) {
@@ -161,6 +161,12 @@ try {
     [void](Get-OfficeControl 'Título do documento')
     Save-OfficeScreen 'editor-escuro'
     Invoke-OfficeControl 'Voltar'
+    Send-OfficeKeys '^o'
+    Set-OfficeDialogPath (Resolve-Path 'tests/externo.docx').Path
+    [void](Get-OfficeControl 'Importar cópia')
+    Save-OfficeScreen 'docx'
+    Invoke-OfficeControl 'Cancelar'
+    Invoke-OfficeControl 'Preferências'
     $invalid = Join-Path $env:RUNNER_TEMP 'invalido.json'
     Set-Content -Path $invalid -Value '{' -Encoding ascii
     Select-OfficeBackup $invalid

@@ -77,3 +77,19 @@ it("preserva Carta, margens, campos, quebra e tachado", async () => {
   expect(copy.attrs.page).toEqual(page);
   expect(copy.content[1]).toMatchObject(doc.content[1]);
 });
+it("tabela com larguras e cabeçalho volta editável", async () => {
+  const data = (await import("./table.json")).default;
+  checkDoc(data);
+  const blob = renderDocx(data);
+  const copy = (await importDocx(blob)).data;
+  checkDoc(copy);
+  expect(copy.content).toMatchObject(data.content);
+  const fs = await import("node:fs/promises");
+  await fs.mkdir("test-results/writer", { recursive: true });
+  await fs.writeFile(
+    "test-results/writer/tabela.docx",
+    new Uint8Array(await blob.arrayBuffer()),
+  );
+  data.content[0].content[0].content.pop();
+  expect(() => checkDoc(data)).toThrow();
+});

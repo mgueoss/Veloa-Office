@@ -56,7 +56,10 @@ db.version(2)
       .table("contents")
       .toCollection()
       .each((row) => {
-        body.parse(row);
+        if (!body.safeParse(row).success) {
+          tx.abort();
+          throw Error("Conteúdo incompatível com a migração.");
+        }
       });
     await tx.table("meta").put("2", "schema");
   });

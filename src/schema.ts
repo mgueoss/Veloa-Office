@@ -1,3 +1,4 @@
+import { TableKit } from "@tiptap/extension-table";
 import { pageSchema } from "./writer/page";
 import { Extension, getSchema, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -26,6 +27,7 @@ export const extensions = [
       ];
     },
   }),
+  TableKit.configure({ table: { resizable: true, cellMinWidth: 36 } }),
   StarterKit.configure({
     link: false,
     code: false,
@@ -50,6 +52,12 @@ const list = z.strictObject({
   start: z.int().min(0).max(2147483647).optional(),
   type: z.enum(["1", "a", "A", "i", "I"]).nullable().optional(),
 });
+const cell = z.strictObject({
+  colspan: z.literal(1),
+  rowspan: z.literal(1),
+  colwidth: z.tuple([z.int().positive().max(10000)]).nullable(),
+  align: z.enum(["left", "center", "right"]).nullable().optional(),
+});
 const node = z.strictObject({
   type: z.enum([
     "doc",
@@ -58,6 +66,10 @@ const node = z.strictObject({
     "orderedList",
     "bulletList",
     "listItem",
+    "table",
+    "tableRow",
+    "tableHeader",
+    "tableCell",
     "text",
     "hardBreak",
   ]),
@@ -87,7 +99,19 @@ export function checkDoc(data: JSONContent) {
       (n.type === "text" && n.content)
     )
       throw Error("Estrutura inválida.");
-    if (n.type === "heading") heading.parse(n.attrs);
+    if (n.type === "table") {
+      const rows = (value as JSONContent).content ?? [],
+        cols = rows[0]?.content?.length;
+      if (
+        !cols ||
+        cols > 100 ||
+        rows.length > 2000 ||
+        rows.some((row) => row.content?.length !== cols)
+      )
+        throw Error("Tabela irregular ou muito grande.");
+    }
+    if (n.type === "tableCell" || n.type === "tableHeader") cell.parse(n.attrs);
+    else if (n.type === "heading") heading.parse(n.attrs);
     else if (n.attrs !== undefined) {
       if (n.type === "doc")
         z.strictObject({ page: pageSchema.nullable() }).parse(n.attrs);

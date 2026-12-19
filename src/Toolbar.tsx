@@ -1,3 +1,4 @@
+import { Tables } from "./writer/Tables";
 import { useEditorState, type Editor } from "@tiptap/react";
 import {
   Undo2,
@@ -138,6 +139,7 @@ export default function Toolbar({ editor: e }: { editor: Editor }) {
               .run(),
           s.breakBefore,
         )}
+        <Tables editor={e} />
         {tool("Limpar formatação", RemoveFormatting, () =>
           cmd().unsetAllMarks().clearNodes().unsetTextAlign().run(),
         )}
