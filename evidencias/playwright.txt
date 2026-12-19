@@ -1,0 +1,41 @@
+$ playwright test
+[WebServer] (node:5275) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] $ vite preview --base /office/ --host 127.0.0.1 --strictPort
+[WebServer] (node:5290) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 15 tests using 1 worker
+
+(node:5352) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   1 tests/main.spec.ts:20:1 › A01 A02 A04 A05 A13 A19 (2.6s)
+  ✓   2 tests/main.spec.ts:48:1 › A03 A10 formatação e exportações (989ms)
+  ✓   3 tests/main.spec.ts:88:1 › A06 conflito entre abas (2.6s)
+  ✓   4 tests/main.spec.ts:103:1 › A07 A08 A09 A11 A12 gestão e restauração (3.2s)
+  ✓   5 tests/main.spec.ts:163:1 › A17 falha de gravação (1.5s)
+  ✓   6 tests/main.spec.ts:183:3 › A15 tela 360 (1.5s)
+  ✓   7 tests/main.spec.ts:183:3 › A15 tela 390 (1.5s)
+  ✓   8 tests/main.spec.ts:183:3 › A15 tela 768 (1.6s)
+  ✓   9 tests/main.spec.ts:183:3 › A15 tela 1280 (1.6s)
+  ✓  10 tests/main.spec.ts:183:3 › A15 tela 1920 (1.5s)
+  ✓  11 tests/main.spec.ts:206:1 › A16 teclado (1.5s)
+claro []
+escuro []
+  ✓  12 tests/main.spec.ts:226:1 › A14 temas e revisão (3.3s)
+  ✓  13 tests/main.spec.ts:286:1 › backup formatado e persistência entre sessões (2.9s)
+{
+  frio: 306.80000000004657,
+  cache: 94.40000000002328,
+  pequeno: 56.60000000009313,
+  reload1000: 95.79999999993015,
+  insercaoP95_1000: 1.8000000000465661,
+  reload10000: 102.20000000006985,
+  insercaoP95_10000: 8.699999999953434,
+  lista1000: 20.400000000023283,
+  favoritarP95: 51.70000000006985
+}
+  ✓  14 tests/perf.spec.ts:3:1 › tempos de produção (5.2s)
+  ✓  15 tests/update.spec.ts:3:1 › A20 atualização aguardando durante edição (2.1s)
+
+  15 passed (36.2s)

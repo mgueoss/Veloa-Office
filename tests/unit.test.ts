@@ -1,0 +1,152 @@
+// @vitest-environment jsdom
+import "fake-indexeddb/auto";
+import { it, expect, vi } from "vitest";
+import { render, screen, cleanup } from "@testing-library/react";
+import { createElement } from "react";
+import fixture from "./backup-example.json";
+import { validate, replace, snapshot } from "../src/backup";
+import {
+  change,
+  create,
+  db,
+  normalize,
+  openDoc,
+  save,
+  visible,
+  index,
+  Conflict,
+} from "../src/store";
+import { filename } from "../src/download";
+import { Modal } from "../src/ui";
+import { Autosave } from "../src/autosave";
+it("busca e nomes seguros", () => {
+  expect(normalize(" ÁRVORE ")).toBe("arvore");
+  expect(filename("../a?")).toBe("_a_");
+  expect(filename("CON")).toBe("_CON");
+});
+it("diálogo com foco e rótulo", () => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  render(
+    createElement(Modal, {
+      title: "Teste",
+      close: () => {},
+      children: createElement("input", { "data-focus": true }),
+    }),
+  );
+  expect(screen.getByRole("dialog").getAttribute("aria-label")).toBe("Teste");
+  expect(document.activeElement).toBe(screen.getByRole("textbox"));
+  cleanup();
+});
+it("A07 A09 ciclos, pai inválido, restauração na raiz e cascata", async () => {
+  const a = await create("folder", null, "A"),
+    b = await create("folder", a, "B"),
+    c = await create("doc", b);
+  const row = async (id: string) => (await db.nodes.get(id))!;
+  await expect(change(await row(a), "move", b)).rejects.toThrow();
+  await expect(change(await row(a), "move", c)).rejects.toThrow();
+  await change(await row(c), "trash");
+  await change(await row(a), "trash");
+  expect(visible(await row(b), index(await db.nodes.toArray()))).toBe(false);
+  await change(await row(c), "restore");
+  expect((await row(c)).parentId).toBeNull();
+  await change(await row(a), "restore");
+  await change(await row(c), "move", b);
+  await change(await row(a), "trash");
+  await change(await row(a), "delete");
+  expect(await db.nodes.count()).toBe(0);
+  expect(await db.contents.count()).toBe(0);
+});
+it("A11 rollback e revisão após restauração", async () => {
+  const original = validate(fixture);
+  await replace(original);
+  const doc = await openDoc(original.data.nodes[0].id);
+  const before = await snapshot(),
+    bad = structuredClone(before);
+  bad.data.nodes.push(bad.data.nodes[0]);
+  await expect(replace(bad)).rejects.toThrow();
+  expect((await snapshot()).data).toEqual(before.data);
+  await replace(original);
+  await expect(save(doc, doc.name, doc.content.data)).rejects.toBeInstanceOf(
+    Conflict,
+  );
+});
+it("A12 versões, órfãos, ciclos, limites, atributos, script e links", () => {
+  const base = fixture.data.nodes[0],
+    doc = fixture.data.contents[0];
+  const bad = [
+    { ...fixture, version: 55 },
+    ...[
+      { nodes: [base, base] },
+      { nodes: [{ ...base, parentId: crypto.randomUUID() }] },
+      { nodes: [{ ...base, kind: "folder", parentId: base.id }], contents: [] },
+      { contents: [] },
+      { nodes: [] },
+      { contents: [doc, doc] },
+      { nodes: [{ ...base, id: "abc" }] },
+      { nodes: [{ ...base, name: "x".repeat(256) }] },
+    ].map((data) => ({ ...fixture, data: { ...fixture.data, ...data } })),
+  ];
+  for (const b of bad) expect(() => validate(b)).toThrow();
+  for (const child of [
+    { type: "script" },
+    { type: "paragraph", attrs: { textAlign: "url(x)" } },
+    {
+      type: "paragraph",
+      content: [
+        {
+          type: "text",
+          text: "link",
+          marks: [{ type: "link", attrs: { href: "javascript:alert(1)" } }],
+        },
+      ],
+    },
+    { type: "text", text: "solto" },
+  ]) {
+    expect(() =>
+      validate({
+        ...fixture,
+        data: {
+          ...fixture.data,
+          contents: [{ ...doc, data: { type: "doc", content: [child] } }],
+        },
+      }),
+    ).toThrow();
+  }
+});
+it("debounce, fila serial e nova tentativa", async () => {
+  vi.useFakeTimers();
+  try {
+    let release = () => {};
+    const write = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+      )
+      .mockRejectedValueOnce(Error())
+      .mockResolvedValue(undefined);
+    const q = new Autosave(write, () => {});
+    q.changed();
+    await vi.advanceTimersByTimeAsync(300);
+    q.changed();
+    await vi.advanceTimersByTimeAsync(499);
+    expect(write).not.toHaveBeenCalled();
+    const result = q.flush();
+    q.changed();
+    expect(write).toHaveBeenCalledTimes(1);
+    release();
+    expect(await result).toBe(false);
+    expect(q.pending).toBe(true);
+    expect(await q.flush()).toBe(true);
+    expect(q.pending).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
