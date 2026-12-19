@@ -1,3 +1,4 @@
+import OpenDocx from "./writer/OpenDocx";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useBlocker, useLocation } from "react-router-dom";
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
@@ -147,7 +148,7 @@ export default function Writer({
     const key = async (e: KeyboardEvent) => {
       if (!e.ctrlKey || document.querySelector("dialog[open]")) return;
       const k = e.key.toLowerCase();
-      if (!["s", "o", "n", "k", "p"].includes(k)) return;
+      if (!["s", "n", "k", "p"].includes(k)) return;
       e.preventDefault();
       if (k === "p") {
         window.print();
@@ -162,7 +163,6 @@ export default function Writer({
         }
       }
       if (k === "k") go("/home", { state: { search: true } });
-      if (k === "o") go("/settings?import=1", { state: { picker: true } });
     };
     window.addEventListener("keydown", key, true);
     const unlisten = import("@tauri-apps/api/window").then(
@@ -343,6 +343,7 @@ export default function Writer({
             e.target.value = name();
           }}
         />
+        <OpenDocx flush={() => queue.flush()} />
         <span className="saved" role="status">
           {status === "saved" ? (
             <>

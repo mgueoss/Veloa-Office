@@ -1,3 +1,4 @@
+import OpenDocx from "./writer/OpenDocx";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { create, change, storage, useStorage, native } from "./storage";
@@ -121,10 +122,6 @@ export default function Home({
           e.preventDefault();
           doc();
         }
-        if (e.key === "o") {
-          e.preventDefault();
-          go("/settings?import=1", { state: { picker: true } });
-        }
         if (e.key === "p") e.preventDefault();
       }
       if ((e.ctrlKey || e.metaKey) && e.key === "k") {
@@ -208,6 +205,7 @@ export default function Home({
         Criar
         <ChevronDown className="ml-auto" />
       </button>
+      <OpenDocx parent={parentId} />
       <nav>
         {Object.entries(nav).map(([key, Icon]) => (
           <Link
