@@ -1,5 +1,6 @@
 allowBuilds:
   esbuild: true
+  electron-winstaller: false
 overrides:
   "workbox-build>glob": "14.0.6"
   "@electron/asar>glob": "14.0.6"
