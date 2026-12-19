@@ -33,8 +33,8 @@ export function Docs({ id }: { id: string }) {
     <main>
       <h1>Documento indisponível</h1>
       <p>
-        Confira a lixeira e as permissões do navegador. Se necessário, recupere
-        um backup.
+        Confira a lixeira e as permissões de armazenamento. Se necessário,
+        recupere um backup.
       </p>
       <Link to="/home">Voltar ao início</Link>
     </main>

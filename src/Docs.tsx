@@ -12,7 +12,15 @@ import {
 } from "lucide-react";
 import { extensions, checkDoc } from "./schema";
 import { untitled, type Snapshot, Conflict } from "./store";
-import { storage, native, save, create, office, type Draft } from "./storage";
+import {
+  storage,
+  native,
+  save,
+  create,
+  office,
+  StorageError,
+  type Draft,
+} from "./storage";
 import { download, filename } from "./download";
 import { Modal } from "./ui";
 import { Autosave } from "./autosave";
@@ -330,7 +338,9 @@ export default function Writer({
             ? "Conflito de versões."
             : status instanceof InvalidContent
               ? "Estrutura muito complexa. Simplifique o documento."
-              : "Falha ao salvar. Verifique o espaço disponível."}{" "}
+              : status instanceof StorageError
+                ? status.message
+                : "Falha ao salvar. Verifique o espaço disponível."}{" "}
           Seu texto está em memória. Exporte uma cópia antes de sair.
           <button onClick={() => queue.flush()}>Tentar novamente</button>
           <button disabled={copying} onClick={copy}>

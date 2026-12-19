@@ -13,6 +13,18 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
   const [pending, set] = useState<Backup>(),
     [busy, wait] = useState(false),
     [msg, say] = useState("");
+  useEffect(
+    () => () => {
+      if (native && token)
+        void office({ kind: "cancel", token }).catch(() => {});
+    },
+    [token],
+  );
+  function cancel() {
+    if (busy) return;
+    set(undefined);
+    stage(undefined);
+  }
   async function run(fn: () => Promise<void>) {
     wait(true);
     say("");
@@ -82,6 +94,9 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
             "Backup inválido, incompatível ou acima de 64 MiB. Nada foi alterado.",
           );
         set(result);
+      } catch (error) {
+        stage(undefined);
+        throw error;
       } finally {
         worker.terminate();
       }
@@ -180,11 +195,11 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
       </section>
       <p>Veloa Office · 0.1.1 {native ? "Native" : "Web"} · VeloaLabs</p>
       {pending && (
-        <Modal title="Substituir todos os dados?" close={() => set(undefined)}>
+        <Modal title="Substituir todos os dados?" close={cancel}>
           <p>
             Backup de {dateText(pending.createdAt)} com{" "}
             {pending.data.nodes.length} itens. Esta ação substituirá arquivos,
-            lixeira e preferências atuais sem opção de desfazer. Feche os outros
+            lixeira e preferências atuais. Não haverá mesclagem. Feche os outros
             editores antes de continuar.
           </p>
           <label>
@@ -198,6 +213,10 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
             </select>
           </label>
           <p>
+            {source === "Electron 0.1.0" &&
+              "Mantenha o aplicativo antigo instalado até conferir a migração. "}
+            {source === "Navegador" &&
+              "Preserve os dados do site no perfil original. "}
             {pending.data.contents.length} documentos e{" "}
             {pending.data.nodes.length - pending.data.contents.length} pastas.{" "}
             {native &&
@@ -208,7 +227,9 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
             Exportar backup atual
           </button>
           <footer>
-            <button onClick={() => set(undefined)}>Cancelar</button>
+            <button disabled={busy} onClick={cancel}>
+              Cancelar
+            </button>
             <button
               className="danger"
               disabled={busy}
@@ -231,6 +252,7 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
                     say("Backup restaurado.");
                   }
                   set(undefined);
+                  stage(undefined);
                 })
               }
             >
