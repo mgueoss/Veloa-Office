@@ -1,0 +1,19 @@
+# Persistência, migração e recuperação
+
+## Modelo
+Reaproveitar semântica original de nodes, contents, settings e meta; incluir revisões e rascunhos recuperáveis. IDs estáveis, tipo de item, parentId, estado de lixeira, timestamps e metadados/versionamento preservados. Relações e índices em SQLite. Foreign keys em cada conexão; impedir ciclos, órfãos, pai documento, duplicidades e casos válidos da lixeira. Alterações em árvore e restauração são transacionais. Configurar política WAL/durabilidade conscientemente; registrar. Não copiar arquivo de DB aberto ignorando WAL/SHM; usar backup consistente SQLite ou exportação lógica transacional. Migrações DB numeradas, idempotência, teste com banco anterior e recuperação.
+
+## Três origens distintas
+1. Web: exportação JSON v1 pelo navegador na origem/perfil corretos.
+2. Electron: exportação JSON v1 pelo app legado no perfil e porta 43927 originais; não tentar abrir IndexedDB de outro perfil ou ler arquivos LevelDB diretamente.
+3. Tauri: banco SQLite novo. Nunca presumir que dados Electron/web aparecem automaticamente no novo WebView.
+
+Criar fluxo explícito “Importar meus arquivos da versão anterior”: escolher backup, verificar versão/estrutura, exibir origem/data/quantidades e riscos sem expor conteúdo desnecessário; confirmar. Exportar backup de segurança da base destino antes de importar. Aplicar tudo em transação e apenas informar sucesso após commit; reabrir, bater contagem e checksums semânticos (normalização determinística), testar conteúdos e preferências. Manter original inalterado. Não mesclar nesta versão; substituição integral deve ser claramente confirmada. Se não houver backup, orientar a reabrir a versão antiga; disponibilizar procedimento de recuperação e versão/tag legada identificada, sem apagar ou alterar o perfil antigo. Se instaladores compartilharem identidade/atalhos, testar atualização em ambiente isolado antes de distribuir; evitar substituição destrutiva; se necessário usar instalação lado a lado temporária e documentar.
+
+## Backups
+Aceitar v1 fiel da Foundation. Definir formato do Native (manter v1 se viável; se alterar, manifest versionado e importador de legado). Preservar metadados e conteúdo canônico; nunca executar HTML. Limites de tamanho/itens/nós/profundidade coerentes e simétricos. Testar >16 MiB com fixture sintética e round-trip. Processar arquivos grandes fora da thread de UI e limitar memória; streaming/incremental se necessário. Se uma exportação exceder limite restaurável, bloquear antes de produzir arquivo enganoso e mostrar alternativa clara. Para o critério de aceite, caso de backup restaurável >16 MiB deve passar, não apenas mostrar erro.
+Gravar em arquivo temporário no destino e concluir atomicamente quando plataforma permitir; em falha conservar o backup anterior. Validação profunda no limite de confiança nativo (schema, tamanho, atributos, ciclos, órfãos, IDs duplicados, profundidade). Validar schema ProseMirror também no fluxo frontend; não confiar exclusivamente no JS. Confirmação obrigatória antes de substituir base. Sem criptografia nesta versão; avisar e orientar armazenamento protegido.
+
+## Autosave e recuperação
+Debounce alvo 500 ms, fila serial com revisão otimista; só mostrar “Salvo” após confirmação transacional. Navegação/fechamento deve flush ou prompt de recuperação; erro preserva buffer e opção de exportar cópia. Persistir rascunhos recuperáveis em cadência definida e mensurável; na reabertura detectar rascunhos divergentes e permitir recuperar, comparar metadados ou descartar com confirmação. Provar que revisão confirmada é preservada após kill e reabertura; quantificar janela de perda de alterações ainda não confirmadas. Não prometer zero perda em corte abrupto.
+Testar disk-full/permissão, DB ocupado/corrompido, conflito, migração falha, importação falha no meio, reinício, upgrade, desinstalação preservando dados e reinstalação. Erros recuperáveis com ações claras, sem reset silencioso.

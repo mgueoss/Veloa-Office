@@ -1,0 +1,26 @@
+[package]
+name = "veloa-office"
+version = "0.1.1"
+edition = "2021"
+rust-version = "1.94"
+
+[target.'cfg(windows)'.build-dependencies]
+tauri-build = "2"
+
+[target.'cfg(windows)'.dependencies]
+tauri = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+rfd = "0.15"
+
+[dependencies]
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
+uuid = { version = "1", features = ["v4"] }
+tempfile = "3"
+sha2 = "0.10"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

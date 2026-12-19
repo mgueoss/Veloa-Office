@@ -2,10 +2,10 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwind from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: "./",
   plugins: [
-    {
+    mode !== "native" && {
       name: "production-csp",
       apply: "build",
       transformIndexHtml(html) {
@@ -17,21 +17,22 @@ export default defineConfig({
     },
     react(),
     tailwind(),
-    VitePWA({
-      injectRegister: false,
-      registerType: "prompt",
-      manifest: {
-        name: "Veloa Office",
-        short_name: "Veloa",
-        lang: "pt-BR",
-        theme_color: "#5545df",
-        background_color: "#f8f9fc",
-        icons: [{ src: "veloa.svg", sizes: "any", type: "image/svg+xml" }],
-      },
-      workbox: {
-        globPatterns: ["**/*.{html,css,js,svg,woff2,webmanifest}"],
-        clientsClaim: true,
-      },
-    }),
+    mode !== "native" &&
+      VitePWA({
+        injectRegister: false,
+        registerType: "prompt",
+        manifest: {
+          name: "Veloa Office",
+          short_name: "Veloa",
+          lang: "pt-BR",
+          theme_color: "#5545df",
+          background_color: "#f8f9fc",
+          icons: [{ src: "veloa.svg", sizes: "any", type: "image/svg+xml" }],
+        },
+        workbox: {
+          globPatterns: ["**/*.{html,css,js,svg,woff2,webmanifest}"],
+          clientsClaim: true,
+        },
+      }),
   ],
-});
+}));

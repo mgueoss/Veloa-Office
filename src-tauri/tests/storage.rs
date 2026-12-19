@@ -1,0 +1,228 @@
+use serde_json::{json, Value};
+use tempfile::tempdir;
+use veloa_office::*;
+const LEGACY: &[u8] = include_bytes!("../../tests/backup-example.json");
+fn call(db: &mut rusqlite::Connection, v: Value) -> Result<Value> {
+    execute(db, serde_json::from_value(v)?)
+}
+#[test]
+fn round_trip_reopen_and_safety_copy() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("data");
+    let safety = dir.path().join("previous.json");
+    let mut b = parse_backup(LEGACY).unwrap();
+    let mut db = open(&path).unwrap();
+    let old = restore(&mut db, &b, &safety).unwrap();
+    b["data"]["contents"][0]["data"]["content"][0]["content"][0]["text"] =
+        json!("x".repeat(17 * 1024 * 1024));
+    let stamp = restore(&mut db, &b, &safety).unwrap();
+    let copy = dir.path().join("copy.json");
+    export(&mut db, &copy).unwrap();
+    assert!(copy.metadata().unwrap().len() > 16 * 1024 * 1024);
+    drop(db);
+    let mut db = open(&path).unwrap();
+    verify(&db, &stamp).unwrap();
+    let previous = parse_backup(&std::fs::read(safety).unwrap()).unwrap();
+    let tmp = dir.path().join("rollback.json");
+    assert_eq!(restore(&mut db, &previous, &tmp).unwrap(), old);
+    assert_eq!(
+        restore(
+            &mut db,
+            &parse_backup(&std::fs::read(copy).unwrap()).unwrap(),
+            &tmp
+        )
+        .unwrap(),
+        stamp
+    );
+}
+#[test]
+fn rejects_corruption_and_migration_rolls_back() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("data");
+    std::fs::write(&path, b"invalid sqlite").unwrap();
+    assert!(open(&path).is_err());
+    let path = dir.path().join("old");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TABLE contents(id INTEGER); INSERT INTO contents VALUES(42);")
+        .unwrap();
+    assert!(open(&path).is_err());
+    assert!(db.prepare("SELECT * FROM nodes").is_err());
+    assert_eq!(
+        db.query_row("SELECT id FROM contents", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        42
+    );
+}
+#[test]
+fn faults_do_not_replace_committed_workspace() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    let mut db = open(&path).unwrap();
+    let b = parse_backup(LEGACY).unwrap();
+    let tmp = dir.path().join("safe");
+    let before = restore(&mut db, &b, &tmp).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER fail BEFORE INSERT ON contents BEGIN SELECT RAISE(ABORT,'test'); END;",
+    )
+    .unwrap();
+    assert!(restore(&mut db, &b, &tmp).is_err());
+    verify(&db, &before).unwrap();
+    let mut other = open(&path).unwrap();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert!(call(&mut other, json!({"op":"preferences"})).is_err());
+    db.execute_batch("ROLLBACK").unwrap();
+    db.execute_batch("PRAGMA query_only=ON").unwrap();
+    assert!(call(
+        &mut db,
+        json!({"op":"setPreferences","prefs":{"theme":"dark","locale":"pt-BR"}})
+    )
+    .is_err());
+    verify(&db, &before).unwrap();
+}
+#[test]
+fn hierarchy_and_native_validation() {
+    let mut db = open(std::path::Path::new(":memory:")).unwrap();
+    let folder = call(
+        &mut db,
+        json!({"op":"create","kind":"folder","name":"Folder","data":null}),
+    )
+    .unwrap();
+    let inner = call(
+        &mut db,
+        json!({"op":"create","kind":"folder","name":"Inner","parent":folder,"data":null}),
+    )
+    .unwrap();
+    assert!(call(
+        &mut db,
+        json!({"op":"change","action":"move","id":folder,"revision":1,"value":inner})
+    )
+    .is_err());
+    let mut b = parse_backup(LEGACY).unwrap();
+    b["data"]["contents"][0]["data"]["content"][0]["attrs"] = json!({"onclick":"no"});
+    assert!(parse_backup(&serde_json::to_vec(&b).unwrap()).is_err());
+    assert!(call(&mut db, json!({"op":"preferences","sql":"invalid"})).is_err());
+}
+#[test]
+fn recover_then_commit_and_refuse_stale_revision() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    let mut db = open(&path).unwrap();
+    let b = parse_backup(LEGACY).unwrap();
+    let id = &b["data"]["nodes"][0]["id"];
+    let original = &b["data"]["nodes"][0]["name"];
+    restore(&mut db, &b, &dir.path().join("safe")).unwrap();
+    let request = json!({"op":"open","id":id});
+    let opened = call(&mut db, request.clone()).unwrap();
+    let edit = json!({"id":id,"name":"Novo","original":original,"epoch":opened["epoch"],"revision":1,"data":opened["content"]["data"]});
+    call(&mut db, json!({"op":"draft","edit":edit})).unwrap();
+    drop(db);
+    let mut db = open(&path).unwrap();
+    let restored = call(&mut db, request.clone()).unwrap();
+    assert_eq!(restored["draft"]["name"], "Novo");
+    assert_eq!(&restored["name"], original);
+    let save = json!({"op":"save","edit":edit});
+    call(&mut db, save.clone()).unwrap();
+    assert_eq!(call(&mut db, save), Err(Error::Conflict));
+    assert!(call(&mut db, request).unwrap()["draft"].is_null());
+}
+
+#[test]
+fn foundation_exports_survive_migration_and_rollback() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("workspace");
+    let previous = dir.path().join("before.json");
+    let mut db = open(&path).unwrap();
+    for (bytes, theme) in [
+        (
+            include_bytes!("../../tests/web-v1.json").as_slice(),
+            "light",
+        ),
+        (
+            include_bytes!("../../tests/electron-v1.json").as_slice(),
+            "dark",
+        ),
+    ] {
+        let source = parse_backup(bytes).unwrap();
+        let hash = restore(&mut db, &source, &previous).unwrap();
+        drop(db);
+        db = open(&path).unwrap();
+        verify(&db, &hash).unwrap();
+        assert_eq!(snapshot(&db).unwrap()["data"], source["data"]);
+        assert_eq!(
+            call(&mut db, json!({"op":"preferences"})).unwrap()["theme"],
+            theme
+        );
+    }
+    let web = parse_backup(&std::fs::read(previous).unwrap()).unwrap();
+    assert_eq!(web["data"]["settings"]["theme"], "light");
+}
+
+#[test]
+fn disk_full_rejects_save_and_retains_previous_revision() {
+    let dir = tempdir().unwrap();
+    let mut db = open(&dir.path().join("full")).unwrap();
+    let b = parse_backup(LEGACY).unwrap();
+    restore(&mut db, &b, &dir.path().join("before")).unwrap();
+    let id = &b["data"]["nodes"][0]["id"];
+    let s = call(&mut db, json!({"op":"open","id":id})).unwrap();
+    let pages: i64 = db.query_row("PRAGMA page_count", [], |r| r.get(0)).unwrap();
+    db.pragma_update(None, "max_page_count", pages).unwrap();
+    let mut data = s["content"]["data"].clone();
+    data["content"][0]["content"][0]["text"] = json!("x".repeat(100000));
+    let edit = json!({"id":id,"name":"Novo","original":s["name"],"epoch":s["epoch"],"revision":1,"data":data});
+    assert_eq!(
+        call(&mut db, json!({"op":"save","edit":edit})),
+        Err(Error::Disk)
+    );
+    assert_eq!(call(&mut db, json!({"op":"open","id":id})).unwrap(), s);
+}
+
+#[test]
+fn folder_trash_restore_duplicate_and_cascade() {
+    let mut db = open(std::path::Path::new(":memory:")).unwrap();
+    let folder = call(
+        &mut db,
+        json!({"op":"create","kind":"folder","name":"Estudos","data":null}),
+    )
+    .unwrap();
+    let doc=call(&mut db,json!({"op":"create","kind":"doc","name":"Notas","parent":folder,"data":{"type":"doc","content":[{"type":"paragraph"}]}})).unwrap();
+    for (id, action, revision) in [
+        (&doc, "favorite", 1),
+        (&doc, "duplicate", 2),
+        (&folder, "trash", 1),
+    ] {
+        call(
+            &mut db,
+            json!({"op":"change","id":id,"revision":revision,"action":action}),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        call(&mut db, json!({"op":"open","id":doc})),
+        Err(Error::Conflict)
+    );
+    call(
+        &mut db,
+        json!({"op":"change","id":folder,"revision":2,"action":"restore"}),
+    )
+    .unwrap();
+    assert_eq!(
+        call(&mut db, json!({"op":"open","id":doc})).unwrap()["name"],
+        "Notas"
+    );
+    let items = call(&mut db, json!({"op":"list","offset":0})).unwrap();
+    assert_eq!(items.as_array().unwrap().len(), 3);
+    assert!(items
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|x| x["id"] == doc && x["favorite"] == true));
+    for (action, revision) in [("trash", 3), ("delete", 4)] {
+        call(
+            &mut db,
+            json!({"op":"change","id":folder,"revision":revision,"action":action}),
+        )
+        .unwrap();
+    }
+    assert_eq!(snapshot(&db).unwrap()["data"]["contents"], json!([]));
+}
