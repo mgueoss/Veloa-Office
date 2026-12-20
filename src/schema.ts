@@ -1,10 +1,53 @@
 import { TableKit } from "@tiptap/extension-table";
 import { pageSchema } from "./writer/page";
-import { Extension, getSchema, type JSONContent } from "@tiptap/core";
+import { Node, Extension, getSchema, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
 import { z } from "zod";
 export const extensions = [
+  Node.create({
+    name: "image",
+    group: "block",
+    atom: true,
+    draggable: true,
+    addAttributes() {
+      return {
+        assetId: { default: null },
+        width: { default: 320 },
+        alt: { default: "" },
+      };
+    },
+    renderHTML({ node }) {
+      return ["p", {}, node.attrs.alt || "[Imagem]"];
+    },
+    addNodeView() {
+      return ({ node }) => {
+        const dom = document.createElement("img");
+        dom.alt = node.attrs.alt;
+        dom.width = node.attrs.width;
+        let dead = false,
+          url = "";
+        import("./storageImage")
+          .then((m) => m.readImage(node.attrs.assetId))
+          .then((blob) => {
+            if (!dead) {
+              url = URL.createObjectURL(blob);
+              dom.src = url;
+            }
+          })
+          .catch(() => {
+            dom.alt = "Imagem indisponível";
+          });
+        return {
+          dom,
+          destroy() {
+            dead = true;
+            if (url) URL.revokeObjectURL(url);
+          },
+        };
+      };
+    },
+  }),
   Extension.create({
     name: "writerPage",
     addGlobalAttributes() {
@@ -61,6 +104,7 @@ const cell = z.strictObject({
 const node = z.strictObject({
   type: z.enum([
     "doc",
+    "image",
     "paragraph",
     "heading",
     "orderedList",
@@ -110,7 +154,15 @@ export function checkDoc(data: JSONContent) {
       )
         throw Error("Tabela irregular ou muito grande.");
     }
-    if (n.type === "tableCell" || n.type === "tableHeader") cell.parse(n.attrs);
+    if (n.type === "image") {
+      if (depth !== 1 || n.content || n.marks) throw Error("Imagem inválida.");
+      z.strictObject({
+        assetId: z.string().regex(/^[a-f0-9]{64}$/),
+        width: z.int().min(1).max(2000),
+        alt: z.string().max(512),
+      }).parse(n.attrs);
+    } else if (n.type === "tableCell" || n.type === "tableHeader")
+      cell.parse(n.attrs);
     else if (n.type === "heading") heading.parse(n.attrs);
     else if (n.attrs !== undefined) {
       if (n.type === "doc")

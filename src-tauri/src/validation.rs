@@ -113,6 +113,21 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
         let a = &v["attrs"];
         require(a["colspan"] == 1 && a["rowspan"] == 1 && a.get("colwidth").is_some())?;
     }
+    if tag == "image" {
+        let a = &v["attrs"];
+        fields(a, &["assetId", "width", "alt"])?;
+        let hash = string(a, "assetId")?;
+        return require(
+            depth == 1
+                && !obj.contains_key("content")
+                && hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                && matches!(a["width"].as_u64(), Some(1..=2000))
+                && string(a, "alt")?.encode_utf16().count() <= 512,
+        );
+    }
     if let Some(a) = obj.get("attrs") {
         let attrs = a.as_object().ok_or(Error::Validation)?;
         if tag == "doc" {
@@ -228,7 +243,7 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
             "doc" | "listItem" | "tableHeader" | "tableCell" => {
                 matches!(
                     ct,
-                    "paragraph" | "heading" | "bulletList" | "orderedList" | "table"
+                    "paragraph" | "heading" | "bulletList" | "orderedList" | "table" | "image"
                 )
             }
             "heading" | "paragraph" => matches!(ct, "text" | "hardBreak"),
@@ -244,12 +259,16 @@ pub fn document(v: &V) -> Result<()> {
 pub fn backup(v: &V) -> Result<()> {
     fields(v, &["format", "version", "createdAt", "data"])?;
     require(
-        matches!(v["version"].as_u64(), Some(1 | 2))
+        matches!(v["version"].as_u64(), Some(1..=3))
             && v["format"] == "veloa-office-backup"
             && time(&v["createdAt"]),
     )?;
     let d = &v["data"];
-    fields(d, &["nodes", "contents", "settings"])?;
+    if v["version"] == 3 {
+        fields(d, &["nodes", "contents", "settings", "assets"])?;
+    } else {
+        fields(d, &["nodes", "contents", "settings"])?;
+    }
     preferences(&d["settings"])?;
     let ns = d["nodes"].as_array().ok_or(Error::Validation)?;
     let cs = d["contents"].as_array().ok_or(Error::Validation)?;
@@ -280,7 +299,7 @@ pub fn backup(v: &V) -> Result<()> {
             ],
         )?;
         require(
-            (c["schemaVersion"] == json!(1) || (v["version"] == 2 && c["schemaVersion"] == 2))
+            (c["schemaVersion"] == json!(1) || (v["version"] != 1 && c["schemaVersion"] == 2))
                 && c["editorType"] == "docs"
                 && revision(&c["revision"])
                 && time(&c["updatedAt"])
@@ -288,5 +307,6 @@ pub fn backup(v: &V) -> Result<()> {
         )?;
         document(&c["data"])?;
     }
+    crate::assets::validate(d)?;
     require(docs.is_empty() && serde_json::to_vec(v)?.len() <= LIMIT)
 }

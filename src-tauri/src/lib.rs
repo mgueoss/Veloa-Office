@@ -1,3 +1,4 @@
+mod assets;
 mod validation;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -58,7 +59,8 @@ pub fn open(path: &Path) -> Result<Connection> {
     let mut db = Connection::open(path)?;
     db.busy_timeout(Duration::from_secs(2))?;
     db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
-    if db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 1 {
+    let version = db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
+    if matches!(version, 1 | 2) {
         let copy = path.with_extension(format!("pre-writer-{}.sqlite", uuid()));
         db.execute("VACUUM INTO ?1", [copy.to_str().ok_or(Error::Permission)?])?;
     }
@@ -83,8 +85,11 @@ pub fn open(path: &Path) -> Result<Connection> {
             }
             tx.execute_batch(include_str!("002.sql"))?;
         }
-        2 => (),
+        2 | 3 => (),
         _ => return Err(Error::Unavailable),
+    }
+    if version < 3 {
+        tx.execute_batch(include_str!("003.sql"))?;
     }
     tx.commit()?;
     Ok(db)
@@ -110,6 +115,7 @@ fn put_node(db: &Connection, n: &V) -> Result<()> {
 }
 fn put_body(db: &Connection, c: &V) -> Result<()> {
     db.execute("INSERT INTO contents(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",params![string(c,"nodeId")?,c.to_string()])?;
+    assets::link(db, string(c, "nodeId")?, false, &c["data"])?;
     Ok(())
 }
 fn body(db: &Connection, key: &str) -> Result<V> {
@@ -128,8 +134,9 @@ fn epoch(db: &Connection) -> Result<String> {
     Ok(db.query_row("SELECT epoch FROM settings", [], |r| r.get(0))?)
 }
 pub fn snapshot(db: &Connection) -> Result<V> {
-    let data = json!({"nodes":rows(db,"SELECT payload FROM nodes ORDER BY id")?,"contents":rows(db,"SELECT payload FROM contents ORDER BY id")?,"settings":prefs(db)?});
-    let v = json!({"format":"veloa-office-backup","version":2,"createdAt":now(),"data":data});
+    let mut data = json!({"nodes":rows(db,"SELECT payload FROM nodes ORDER BY id")?,"contents":rows(db,"SELECT payload FROM contents ORDER BY id")?,"settings":prefs(db)?});
+    let version = assets::attach(db, &mut data)?;
+    let v = json!({"format":"veloa-office-backup","version":version,"createdAt":now(),"data":data});
     if serde_json::to_vec(&v)?.len() > LIMIT {
         return Err(Error::TooLarge);
     }
@@ -162,6 +169,14 @@ fn digest(data: &V) -> Result<String> {
             hash.update(serde_json::to_vec(n)?);
         }
     }
+    if let Some(list) = data["assets"].as_array() {
+        let mut hashes: Vec<_> = list
+            .iter()
+            .map(|a| string(a, "id"))
+            .collect::<Result<_>>()?;
+        hashes.sort();
+        hash.update(serde_json::to_vec(&hashes)?);
+    }
     hash.update(serde_json::to_vec(&data["settings"])?);
     Ok(format!("{:x}", hash.finalize()))
 }
@@ -177,6 +192,9 @@ pub fn restore(db: &mut Connection, input: &V, safety: &Path) -> Result<String> 
     }
     atomic_write(safety, &serde_json::to_vec(&snapshot(&tx)?)?)?;
     tx.execute_batch("DELETE FROM contents; DELETE FROM nodes;")?;
+    for a in data["assets"].as_array().into_iter().flatten() {
+        assets::stage(&tx, string(a, "id")?, string(a, "encoded")?)?;
+    }
     for n in data["nodes"].as_array().ok_or(Error::Validation)? {
         put_node(&tx, n)?;
     }
@@ -206,6 +224,13 @@ pub fn parse_backup(bytes: &[u8]) -> Result<V> {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Operation {
+    StageAsset {
+        id: String,
+        encoded: String,
+    },
+    ReadAsset {
+        id: String,
+    },
     List {
         offset: usize,
     },
@@ -363,6 +388,7 @@ fn edit(db: &Connection, e: Edit, draft: bool) -> Result<V> {
     document(&e.data)?;
     let t = now();
     if draft {
+        assets::link(db, &e.id, true, &e.data)?;
         let d = json!({"data":e.data,"name":e.name,"updatedAt":t,"revision":e.revision});
         db.execute("INSERT INTO drafts(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",params![e.id,d.to_string()])?;
         return Ok(V::Null);
@@ -382,6 +408,11 @@ fn edit(db: &Connection, e: Edit, draft: bool) -> Result<V> {
 pub fn execute(db: &mut Connection, op: Operation) -> Result<V> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let v = match op {
+        Operation::StageAsset { id, encoded } => {
+            assets::stage(&tx, &id, &encoded)?;
+            V::Null
+        }
+        Operation::ReadAsset { id } => V::String(assets::read(&tx, &id)?),
         Operation::List { offset } => {
             require(offset <= i32::MAX as usize)?;
             let mut q = tx.prepare("SELECT payload FROM nodes ORDER BY id LIMIT 500 OFFSET ?")?;
@@ -422,6 +453,7 @@ pub fn execute(db: &mut Connection, op: Operation) -> Result<V> {
         Operation::Save { edit: e } => edit(&tx, e, false)?,
         Operation::Draft { edit: e } => edit(&tx, e, true)?,
         Operation::Discard { id } => {
+            tx.execute("DELETE FROM asset_refs WHERE doc=? AND draft=1", [&id])?;
             tx.execute("DELETE FROM drafts WHERE id=?", [id])?;
             V::Null
         }

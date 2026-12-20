@@ -1,0 +1,4 @@
+# Writer 0.2.0 — Finalização (DevKit r2)
+20/12/2026. Repositório público mgueoss/Veloa-Office. Esta revisão complementa, não substitui, o DevKit original em docs/devkits/v0.2.0/. É a terceira etapa da mesma versão. Não iniciar Grid nem criar versão/branch nova enquanto Writer estiver incompleta.
+Base consultada: main a8cdeedb87728c329f9b115eda078e861dc0cdc6 (0.1.1); feature/writer-0.2.0 b06e2646236d6aa777da28741ffb553a28b3cfaa (0.2.0); PR #2 aberto, draft. Conferir HEAD novamente: referências históricas do relatório podem ter mudado após reescrita de identidade; não reverter histórico nem forçar push. Evidências de CI são vinculadas ao SHA efetivamente executado.
+Leia 00-BASELINE, 01-ANEXOS, 02-FORMATACAO-E-DOCX, 03-LAYOUT, 04-PRODUTIVIDADE, 05-VALIDACAO, 06-EXECUCAO e PROMPT-MESTRE. Armazenar este adendo em docs/devkits/v0.2.0/r2/ e preservar a especificação anterior. Não duplicar os critérios W01–W32.

@@ -42,7 +42,7 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
         await office({ kind: "backup" });
         return;
       }
-      const { snapshot, validate, limit } = await import("./backup");
+      const { snapshot, checked, limit } = await import("./backup");
       const b = await snapshot();
       const blob = new Blob([JSON.stringify(b)], { type: "application/json" });
       if (blob.size > limit)
@@ -50,7 +50,7 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
           "Backup acima de 64 MiB. Exporte os documentos individualmente.",
         );
       try {
-        validate(b);
+        await checked(b);
       } catch {
         throw Error(
           "Dados acima dos limites de restauração. Exporte documentos individuais.",

@@ -194,8 +194,45 @@ it("Dexie v1 reverte migração inválida e reabre a base íntegra em v2", async
   await old.table("contents").put(saved);
   old.close();
   await db.open();
-  expect(await db.meta.get("schema")).toBe("2");
+  expect(await db.meta.get("schema")).toBe("3");
   db.close();
   await db.open();
   expect((await openDoc(saved.nodeId)).content).toEqual(saved);
+});
+it("anexos sobrevivem a duplicação, lixeira e undo sem duplicar bytes", async () => {
+  const { default: a } = await import("./pixel.json");
+  const { Editor } = await import("@tiptap/core");
+  const { extensions } = await import("../src/schema");
+  const image = {
+    type: "image",
+    attrs: { assetId: a.id, width: 40, alt: "Teste" },
+  };
+  const data = { type: "doc", content: [image, { type: "paragraph" }] };
+  await expect(create("doc", null, "Ausente", data)).rejects.toThrow();
+  await db.assets.put(
+    Uint8Array.from(atob(a.encoded), (c) => c.charCodeAt(0)),
+    a.id,
+  );
+  const id = await create("doc", null, "Teste", data);
+  const row = async () => (await db.nodes.get(id))!;
+  await change(await row(), "duplicate");
+  await change(await row(), "trash");
+  const copy = validate(await snapshot());
+  expect(copy.version).toBe(3);
+  expect(copy.data.assets).toEqual([a]);
+  expect(
+    copy.data.contents.filter((c) => c.data.content?.[0].type === "image"),
+  ).toHaveLength(2);
+  await change(await row(), "restore");
+  const e = new Editor({
+    extensions,
+    content: (await openDoc(id)).content.data,
+    element: document.createElement("div"),
+  });
+  e.commands.setNodeSelection(0);
+  e.commands.deleteSelection();
+  expect(e.getJSON().content?.[0].type).toBe("paragraph");
+  e.commands.undo();
+  expect(e.getJSON().content?.[0]).toEqual(image);
+  e.destroy();
 });

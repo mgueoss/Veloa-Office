@@ -1,0 +1,16 @@
+{
+  "version": "0.2.0",
+  "revision": 2,
+  "head_observed": "b06e2646236d6aa777da28741ffb553a28b3cfaa",
+  "files": {
+    "00-BASELINE.md": "6b6cd149be56f12ef6f6e7ee622355cfccda68d754fe8658984a289924aa9eb1",
+    "01-ANEXOS.md": "5ceeb8dd508f0cb70c728880e42d05de4eb4d10830eb14dfbfc90ec3e658a27f",
+    "02-FORMATACAO-E-DOCX.md": "f986c69e6f5be3f392fc80909fb94398ab426a397fb18df93a37a4cba7a49e07",
+    "03-LAYOUT.md": "3159d33d32d517dac0dbe8a96ff5b8cb1b39de166aa8e621c985a63f5cafd2a6",
+    "04-PRODUTIVIDADE.md": "8eca2be8affbb3c169a459369901552fad2f6c5d89d5ab0725e308d7f596078e",
+    "05-VALIDACAO.md": "bafceb1cf79cb59439390164204bdce26afb2c2040ee30eac237bcb496540356",
+    "06-EXECUCAO.md": "e4c48bd4a9d97315557b968f40fdd76d6184abd702edb43c200262bef2188f8b",
+    "PROMPT-MESTRE.md": "bb46048a5f2a1aede6f721e049c3e2c7c2f7cd53081817fb9bf2f77bcdb1ad0c",
+    "README.md": "746fa8ba5caa12a3c04a645c0631564f53727882e92dac4f24e66f0da2c2a694"
+  }
+}

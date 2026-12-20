@@ -258,7 +258,7 @@ fn writer_upgrade_copy_and_rollback() {
     assert_eq!(
         db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        2
+        3
     );
     let doc = call(&mut db, json!({"op":"open","id":id})).unwrap();
     assert_eq!(doc["content"], *c);
@@ -317,4 +317,41 @@ fn table_contract_survives_backup() {
         .unwrap()
         .pop();
     assert_eq!(call(&mut db, create(&table)), Err(Error::Validation));
+}
+#[test]
+fn assets_roundtrip() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("base");
+    let mut db = open(&path).unwrap();
+    let a: Value = serde_json::from_slice(include_bytes!("../../tests/pixel.json")).unwrap();
+    let data = json!({"type":"doc","content":[{"type":"image","attrs":{"assetId":a["id"],"width":40,"alt":"Teste"}}]});
+    let create = json!({"op":"create","name":"Teste","kind":"doc","parent":null,"data":data});
+    assert!(call(&mut db, create.clone()).is_err());
+    for _ in 0..2 {
+        call(
+            &mut db,
+            json!({"op":"stageAsset","id":a["id"],"encoded":a["encoded"]}),
+        )
+        .unwrap();
+    }
+    let id = call(&mut db, create).unwrap();
+    let s = call(&mut db, json!({"op":"open","id":id})).unwrap();
+    call(&mut db,json!({"op":"draft","edit":{"id":id,"name":"Teste","original":"Teste","epoch":s["epoch"],"revision":1,"data":data}})).unwrap();
+    drop(db);
+    let mut db = open(&path).unwrap();
+    assert_eq!(
+        call(&mut db, json!({"op":"open","id":id})).unwrap()["draft"]["data"],
+        data
+    );
+    call(&mut db, json!({"op":"discard","id":id})).unwrap();
+    let copy = snapshot(&db).unwrap();
+    assert_eq!(copy["version"], 3);
+    assert_eq!(copy["data"]["assets"], json!([a]));
+    let mut fresh = open(&dir.path().join("nova")).unwrap();
+    let safety = dir.path().join("safe");
+    restore(&mut fresh, &copy, &safety).unwrap();
+    let mut bad = copy.clone();
+    bad["data"]["assets"][0]["encoded"] = json!("AA==");
+    assert!(restore(&mut fresh, &bad, &safety).is_err());
+    assert_eq!(snapshot(&fresh).unwrap()["data"], copy["data"]);
 }

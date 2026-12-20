@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => ({
       transformIndexHtml(html) {
         return html.replace(
           "<head>",
-          `<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'">`,
+          `<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'">`,
         );
       },
     },

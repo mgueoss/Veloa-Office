@@ -1,3 +1,4 @@
+import { ids } from "./writer/assets";
 import Dexie, { type Table } from "dexie";
 import type { JSONContent } from "@tiptap/core";
 import { z } from "zod";
@@ -38,6 +39,7 @@ export type Body = z.infer<typeof body>;
 export type Prefs = z.infer<typeof preferences>;
 export const defaults: Prefs = { theme: "system", locale: "pt-BR" };
 export const db = new Dexie("VeloaOffice") as Dexie & {
+  assets: Table<Uint8Array<ArrayBuffer>, string>;
   nodes: Table<Item, string>;
   contents: Table<Body, string>;
   settings: Table<Prefs, string>;
@@ -63,7 +65,17 @@ db.version(2)
       });
     await tx.table("meta").put("2", "schema");
   });
-db.on("populate", () => db.meta.put("2", "schema"));
+db.version(3)
+  .stores({ assets: "" })
+  .upgrade(async (tx) => {
+    await tx.table("meta").put("3", "schema");
+  });
+db.on("populate", () => db.meta.put("3", "schema"));
+async function ensureAssets(data: JSONContent) {
+  for (const id of ids(data))
+    if (!(await db.assets.where(":id").equals(id).count()))
+      throw Error("Imagem ausente.");
+}
 export const untitled = "Documento sem título";
 export const now = () => new Date().toISOString();
 export const normalize = (s: string) =>
@@ -97,6 +109,7 @@ export function create(
   data: JSONContent = { type: "doc", content: [{ type: "paragraph" }] },
 ) {
   return write(async () => {
+    await ensureAssets(data);
     if (parentId) destination(parentId, index(await db.nodes.toArray()));
     const id = crypto.randomUUID(),
       t = now();
@@ -241,6 +254,7 @@ export function save(s: Snapshot, name: string, data: JSONContent) {
         updatedAt,
         revision: c.revision + 1,
       };
+    await ensureAssets(data);
     await db.contents.put(content);
     await db.nodes.put(
       item.parse({ ...n, name, updatedAt, revision: n.revision + 1 }),
