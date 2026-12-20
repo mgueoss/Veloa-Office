@@ -41,3 +41,7 @@ Entregar incrementalmente uma suíte real de produtividade. A versão 0.1.0 se l
 - Cuidar de segurança DOCX ZIP/XML, imagens, clipboard, CSP, IPC, backups; usar arquivos sintéticos. Sem dependências pagas/CDN/telemetria/servidor obrigatório. Não clonar interfaces proprietárias.
 - Não prometer fidelidade total do DOCX, layout falso, recuperação sem testes ou PDF inexistente; avisar limites. Priorizar integridade e desempenho medido.
 - Usar AGENTS/guia e scripts de CI existentes. Documentar W01–W32, testes reais, SHA/artefatos e bloqueios. Corrigir CI herdada sem silenciar testes. Nenhuma publicação externa sem autorização.
+
+## Identidade Git
+
+- Use Miguel Cardoso Assmann <miguelcassmann2@gmail.com> como autor e committer nos próximos commits.
