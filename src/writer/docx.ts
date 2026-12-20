@@ -21,7 +21,17 @@ const marks: Record<string, string> = {
 function run(node: JSONContent) {
   if (node.type === "hardBreak") return "<w:r><w:br/></w:r>";
   if (node.type !== "text") throw Error("Conteúdo incompatível com DOCX.");
-  const formatting = (node.marks ?? []).map((m) => marks[m.type]).join("");
+  const formatting = (node.marks ?? [])
+    .map((m) =>
+      m.type === "typography"
+        ? '<w:color w:val="' +
+          m.attrs!.color.slice(1).toUpperCase() +
+          '"/><w:sz w:val="' +
+          m.attrs!.size * 2 +
+          '"/>'
+        : marks[m.type],
+    )
+    .join("");
   return (
     "<w:r><w:rPr>" +
     formatting +

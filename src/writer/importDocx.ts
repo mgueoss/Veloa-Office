@@ -57,7 +57,7 @@ export async function importDocx(file: Blob) {
       header = false;
     const widths: number[] = [];
     let p: JSONContent | undefined,
-      marks: { type: string }[] = [];
+      marks: { type: string; attrs?: { size: number; color: string } }[] = [];
     parser.on("doctype", () => valid(false));
     parser.on("processinginstruction", () => valid(false));
     parser.on("opentag", (tag) => {
@@ -234,6 +234,23 @@ export async function importDocx(file: Blob) {
       } else if (name === "r") {
         valid(parent === "p");
         marks = [];
+      } else if (parent === "rPr" && (name === "sz" || name === "color")) {
+        const size = Number(val) / 2;
+        if (
+          name === "sz"
+            ? !Number.isInteger(size) || size < 6 || size > 96
+            : !/^[a-fA-F0-9]{6}$/.test(val)
+        ) {
+          warn("Estilos adaptados");
+          return;
+        }
+        let style = marks.find((m) => m.type === "typography");
+        if (!style) {
+          style = { type: "typography", attrs: { size: 11, color: "#191c30" } };
+          marks.push(style);
+        }
+        if (name === "sz") style.attrs!.size = size;
+        else style.attrs!.color = "#" + val.toLowerCase();
       } else if (parent === "rPr" && ["b", "i", "u", "strike"].includes(name)) {
         const type =
           name === "strike"

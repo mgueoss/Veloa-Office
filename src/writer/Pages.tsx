@@ -151,6 +151,7 @@ function Paper({ sheet }: { sheet: Sheet }) {
                 key={i}
                 x={line.x + t.x}
                 y={line.y + line.getAscenderHeight()}
+                fill={t.color}
                 fontSize={t.fontSize}
                 fontWeight={t.bold ? 700 : 400}
                 fontStyle={t.italics ? "italic" : "normal"}

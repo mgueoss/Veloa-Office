@@ -307,6 +307,7 @@ export default function Writer({
         "</title><body>" +
         DOMPurify.sanitize(editor.getHTML(), {
           ALLOWED_TAGS: [
+            "span",
             "table",
             "tr",
             "th",

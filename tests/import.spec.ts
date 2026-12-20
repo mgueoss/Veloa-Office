@@ -108,13 +108,11 @@ test("imagem local, edição, backup, restauração e DOCX", async ({
   await p.locator(".cards button").first().click();
   const button = (name: string) => p.getByRole("button", { name, exact: true });
   await button("Imagem").click();
-  await p
-    .getByLabel("Arquivo de imagem")
-    .setInputFiles({
-      name: "teste.png",
-      mimeType: "image/png",
-      buffer: Buffer.from(a.encoded, "base64"),
-    });
+  await p.getByLabel("Arquivo de imagem").setInputFiles({
+    name: "teste.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(a.encoded, "base64"),
+  });
   await p.getByLabel("Texto alternativo").fill("Amostra");
   await button("Aplicar").click();
   const img = p.locator(".tiptap img");
@@ -157,4 +155,25 @@ test("imagem local, edição, backup, restauração e DOCX", async ({
   await p.locator("#import").setInputFiles(path);
   await button("Substituir tudo").click();
   await expect(p.getByText("Backup restaurado.")).toBeVisible();
+});
+test("tamanho e cor persistem no documento e na prévia", async ({
+  page: p,
+}) => {
+  await p.goto("./");
+  await p.locator(".cards button").first().click();
+  const editor = p.locator(".tiptap");
+  await editor.fill("Estilo");
+  await p.keyboard.press("Control+a");
+  await p.getByLabel("Tamanho e cor").click();
+  await p.getByLabel("Tamanho em pontos").fill("24");
+  await p.getByLabel("Cor do texto").fill("#5030ac");
+  await p.getByText("Aplicar", { exact: true }).click();
+  await expect(p.getByText("Salvo neste dispositivo")).toBeVisible();
+  await p.reload();
+  await expect(editor.locator("span")).toHaveCSS("font-size", "32px");
+  await expect(editor.locator("span")).toHaveCSS("color", "rgb(80, 48, 172)");
+  await p.getByLabel("Imprimir ou salvar como PDF").click();
+  await expect(
+    p.locator(".sheet text").filter({ hasText: "Estilo" }),
+  ).toHaveAttribute("font-size", "24");
 });

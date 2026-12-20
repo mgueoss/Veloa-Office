@@ -104,6 +104,22 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
         require(matches!(tag, "text" | "hardBreak"))?;
         let mut seen = HashSet::new();
         for m in marks.as_array().ok_or(Error::Validation)? {
+            if m["type"] == "typography" {
+                fields(m, &["type", "attrs"])?;
+                let a = &m["attrs"];
+                fields(a, &["size", "color"])?;
+                let c = string(a, "color")?;
+                require(
+                    seen.insert("typography")
+                        && matches!(a["size"].as_u64(), Some(6..=96))
+                        && c.len() == 7
+                        && c.starts_with('#')
+                        && c[1..]
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+                )?;
+                continue;
+            }
             fields(m, &["type"])?;
             let t = string(m, "type")?;
             require(matches!(t, "bold" | "italic" | "underline" | "strike") && seen.insert(t))?;

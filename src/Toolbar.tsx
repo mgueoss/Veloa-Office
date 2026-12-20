@@ -1,3 +1,4 @@
+import { Typography } from "./writer/Typography";
 import { Images } from "./writer/Images";
 import { Tables } from "./writer/Tables";
 import { useEditorState, type Editor } from "@tiptap/react";
@@ -140,6 +141,7 @@ export default function Toolbar({ editor: e }: { editor: Editor }) {
               .run(),
           s.breakBefore,
         )}
+        <Typography editor={e} />
         <Tables editor={e} />
         <Images editor={e} />
         {tool("Limpar formatação", RemoveFormatting, () =>

@@ -1,10 +1,34 @@
 import { TableKit } from "@tiptap/extension-table";
 import { pageSchema } from "./writer/page";
-import { Node, Extension, getSchema, type JSONContent } from "@tiptap/core";
+import {
+  Mark,
+  Node,
+  Extension,
+  getSchema,
+  type JSONContent,
+} from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
 import { z } from "zod";
+const typography = z.strictObject({
+  size: z.int().min(6).max(96),
+  color: z.string().regex(/^#[a-f0-9]{6}$/),
+});
 export const extensions = [
+  Mark.create({
+    name: "typography",
+    addAttributes() {
+      return { size: { default: 11 }, color: { default: "#191c30" } };
+    },
+    renderHTML({ mark }) {
+      const a = typography.parse(mark.attrs);
+      return [
+        "span",
+        { style: "font-size:" + a.size + "pt;color:" + a.color },
+        0,
+      ];
+    },
+  }),
   Node.create({
     name: "image",
     group: "block",
@@ -121,11 +145,14 @@ const node = z.strictObject({
   attrs: z.unknown().optional(),
   marks: z
     .array(
-      z.strictObject({
-        type: z.enum(["bold", "italic", "underline", "strike"]),
-      }),
+      z.union([
+        z.strictObject({ type: z.literal("typography"), attrs: typography }),
+        z.strictObject({
+          type: z.enum(["bold", "italic", "underline", "strike"]),
+        }),
+      ]),
     )
-    .max(4)
+    .max(5)
     .optional(),
   content: z.array(z.unknown()).optional(),
 });

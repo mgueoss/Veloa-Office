@@ -44,8 +44,12 @@ function block(node: JSONContent): Content {
       return {
         text: children.length
           ? children.map((run) => {
+              const style = run.marks?.find(
+                (m) => m.type === "typography",
+              )?.attrs;
               const marks = new Set(run.marks?.map((mark) => mark.type));
               return {
+                ...(style ? { fontSize: style.size, color: style.color } : {}),
                 text: run.type === "hardBreak" ? "\n" : (run.text ?? ""),
                 bold: level > 0 || marks.has("bold"),
                 italics: marks.has("italic"),
@@ -132,6 +136,7 @@ type Inline = {
   text: string;
   width: number;
   fontSize: number;
+  color?: string;
   bold?: boolean;
   italics?: boolean;
   decoration?: string[];
