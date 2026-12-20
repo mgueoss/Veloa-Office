@@ -355,3 +355,38 @@ fn assets_roundtrip() {
     assert!(restore(&mut fresh, &bad, &safety).is_err());
     assert_eq!(snapshot(&fresh).unwrap()["data"], copy["data"]);
 }
+#[test]
+fn large_asset_backup() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use sha2::{Digest, Sha256};
+    let dir = tempdir().unwrap();
+    let mut db = open(&dir.path().join("base")).unwrap();
+    let mut content = Vec::new();
+    for i in 1..=2 {
+        let mut state = i as u32;
+        let pixels = image::RgbImage::from_fn(1500, 1500, |_, _| {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            let [_, r, g, b] = state.to_le_bytes();
+            image::Rgb([r, g, b])
+        });
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        pixels
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        let id = format!("{:x}", Sha256::digest(bytes.get_ref()));
+        call(
+            &mut db,
+            json!({"op":"stageAsset","id":id,"encoded":STANDARD.encode(bytes.get_ref())}),
+        )
+        .unwrap();
+        content.push(json!({"type":"image","attrs":{"assetId":id,"width":640,"alt":"Teste"}}))
+    }
+    call(&mut db,json!({"op":"create","name":"Grande","kind":"doc","parent":null,"data":{"type":"doc","content":content}})).unwrap();
+    let path = dir.path().join("out.json");
+    export(&mut db, &path).unwrap();
+    assert!(path.metadata().unwrap().len() > 16 * 1024 * 1024);
+    let backup = parse_backup(&std::fs::read(path).unwrap()).unwrap();
+    let mut fresh = open(&dir.path().join("fresh")).unwrap();
+    let digest = restore(&mut fresh, &backup, &dir.path().join("safe")).unwrap();
+    verify(&fresh, &digest).unwrap()
+}

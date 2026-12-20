@@ -87,6 +87,11 @@ export default function OpenDocx({
     lock(true);
     try {
       if (flush && !(await flush())) throw Error();
+      for (const [hash, bytes] of result.media) {
+        const { stageImage } = await import("../storageImage");
+        if ((await stageImage(new File([bytes], "imagem"))).id !== hash)
+          throw Error();
+      }
       const id = await create("doc", parent, message + " (cópia)", result.data);
       go("/docs/" + id);
     } catch {

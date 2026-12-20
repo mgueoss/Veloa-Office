@@ -1,3 +1,5 @@
+import { encode } from "./assets";
+import { resolveImages } from "../storageImage";
 import type { JSONContent } from "@tiptap/core";
 import { getPage } from "./page";
 import pdf from "pdfmake/build/pdfmake";
@@ -7,6 +9,13 @@ import type { Content, Alignment } from "pdfmake/interfaces";
 pdf.addVirtualFileSystem(fonts);
 pdf.setUrlAccessPolicy(() => false);
 
+function widths(row: JSONContent) {
+  const values = (row.content ?? []).map((c) =>
+    Number(c.attrs?.colwidth?.[0] ?? 120),
+  );
+  const sum = values.reduce((a, b) => a + b, 0);
+  return values.map((v) => (v / sum) * 100 + "%");
+}
 function block(node: JSONContent): Content {
   const children = node.content ?? [];
   switch (node.type) {
@@ -21,7 +30,7 @@ function block(node: JSONContent): Content {
         table: {
           headerRows: children[0]?.content?.[0]?.type === "tableHeader" ? 1 : 0,
           dontBreakRows: false,
-          widths: children[0]?.content?.map(() => "*"),
+          widths: widths(children[0]),
           body: children.map((row) =>
             (row.content ?? []).map((cell) => ({
               stack: (cell.content ?? []).map(block),
@@ -58,18 +67,41 @@ function block(node: JSONContent): Content {
   }
 }
 const pt = (mm: number) => (mm * 72) / 25.4;
-function compose(
+async function compose(
   doc: JSONContent,
   paper?: "A4" | "LETTER",
   landscape?: boolean,
 ) {
   const p = getPage(doc.attrs?.page);
-  return pdf.createPdf({
+  const media = await resolveImages(doc);
+  const [short, long] = p.paper === "A4" ? [210, 297] : [215.9, 279.4];
+  const w = pt((p.landscape ? long : short) - p.left - p.right),
+    h = pt((p.landscape ? short : long) - p.top - p.bottom);
+  const images: Record<string, string> = {};
+  for (const [id, m] of media)
+    images[id] = "data:" + m.mime + ";base64," + encode(m.bytes);
+  const output = pdf.createPdf({
+    images,
     pageSize: paper ?? p.paper,
     pageOrientation: (landscape ?? p.landscape) ? "landscape" : "portrait",
     pageMargins: [pt(p.left), pt(p.top), pt(p.right), pt(p.bottom)],
     defaultStyle: { lineHeight: 1.2 },
-    content: (doc.content ?? []).map(block),
+    content: (doc.content ?? []).map((n): Content => {
+      if (n.type === "table") {
+        const cols = n.content?.[0]?.content ?? [];
+        const weights = cols.map((c) => Number(c.attrs?.colwidth?.[0] ?? 120));
+        const sum = weights.reduce((a, b) => a + b, 0);
+        if (weights.some((x) => (x * w) / sum < 24))
+          throw Error(
+            "Coluna estreita demais. Ajuste a largura ou use paisagem.",
+          );
+      }
+      if (n.type !== "image") return block(n);
+      return {
+        image: n.attrs!.assetId,
+        fit: [Math.min(w, n.attrs!.width * 0.75), h - 2],
+      };
+    }),
     header: {
       text: p.header,
       alignment: "center",
@@ -85,13 +117,14 @@ function compose(
       margin: [12, pt(p.bottom) / 2 - 6, 12, 0],
     }),
   });
+  return { output, images };
 }
-export function renderPdf(
+export async function renderPdf(
   doc: JSONContent,
   paper?: "A4" | "LETTER",
   landscape?: boolean,
 ) {
-  return compose(doc, paper, landscape).getBlob();
+  return (await compose(doc, paper, landscape)).output.getBlob();
 }
 // Adaptador do plano interno de pdfmake 0.3.16. Falhar explicitamente se a API mudar.
 type Inline = {
@@ -104,6 +137,17 @@ type Inline = {
   decoration?: string[];
 };
 type Item =
+  | {
+      type: "image";
+      item: {
+        image: string;
+        x: number;
+        y: number;
+        _width: number;
+        _height: number;
+        src?: string;
+      };
+    }
   | {
       type: "line";
       item: {
@@ -134,7 +178,7 @@ export type Sheet = {
 };
 let faces: Promise<unknown> | undefined;
 export async function paginate(doc: JSONContent) {
-  const output = compose(doc);
+  const { output, images } = await compose(doc);
   const stream = (await output.getStream()) as unknown as {
     _pdfMakePages: Sheet[];
   };
@@ -143,10 +187,19 @@ export async function paginate(doc: JSONContent) {
   if (
     !pages?.length ||
     pages.some((p) =>
-      p.items.some((i) => i.type !== "line" && i.type !== "vector"),
+      p.items.some(
+        (i) => i.type !== "image" && i.type !== "line" && i.type !== "vector",
+      ),
     )
   )
     throw Error("Plano incompatível");
+  for (const p of pages)
+    for (const entry of p.items)
+      if (entry.type === "image") {
+        const src = images[entry.item.image];
+        if (!src) throw Error("Imagem ausente");
+        entry.item.src = src;
+      }
   faces ??= Promise.all(
     Object.entries(fonts)
       .filter(([key]) => key.endsWith(".ttf"))

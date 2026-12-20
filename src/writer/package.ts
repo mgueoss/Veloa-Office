@@ -1,4 +1,4 @@
-// ZIP clássico, sem descritores, criptografia, volumes ou extração no disco.
+// ZIP clássico, sem criptografia, volumes ou extração no disco.
 const MiB = 1024 * 1024;
 const crcTable = Uint32Array.from({ length: 256 }, (_, i) => {
   for (let j = 0; j < 8; j++) i = (i >>> 1) ^ (i & 1 ? 0xedb88320 : 0);
@@ -21,8 +21,14 @@ export async function readPackage(file: Blob) {
     view = new DataView(bytes);
   const u16 = (i: number) => view.getUint16(i, true),
     u32 = (i: number) => view.getUint32(i, true);
-  const end = bytes.byteLength - 22;
-  requireZip(u32(end) === 0x06054b50 && !u32(end + 4) && !u16(end + 20));
+  let end = bytes.byteLength - 22;
+  while (
+    end >= Math.max(0, bytes.byteLength - 65557) &&
+    (u32(end) !== 0x06054b50 || end + 22 + u16(end + 20) !== bytes.byteLength)
+  )
+    end--;
+  requireZip(end >= Math.max(0, bytes.byteLength - 65557));
+  requireZip(u32(end) === 0x06054b50 && !u32(end + 4));
   const count = u16(end + 10),
     directory = u32(end + 16);
   requireZip(
@@ -48,7 +54,7 @@ export async function readPackage(file: Blob) {
     total += size;
     requireZip(
       total <= 100 * MiB &&
-        !(flags & ~0x806) &&
+        !(flags & ~0x80e) &&
         (method === 0 || method === 8) &&
         local + 30 <= directory &&
         u32(local) === 0x04034b50,
@@ -56,24 +62,37 @@ export async function readPackage(file: Blob) {
     requireZip(
       u16(local + 6) === flags &&
         u16(local + 8) === method &&
-        u32(local + 14) === u32(at + 16) &&
-        u32(local + 18) === packed &&
-        u32(local + 22) === size &&
+        ((flags & 8) !== 0 ||
+          (u32(local + 14) === u32(at + 16) &&
+            u32(local + 18) === packed &&
+            u32(local + 22) === size)) &&
         u16(local + 26) === len,
     );
     const start = local + 30 + len + u16(local + 28),
       stop = start + packed;
+    let finish = stop;
+    if (flags & 8) {
+      if (u32(finish) === 0x08074b50) finish += 4;
+      requireZip(
+        u32(finish) === u32(at + 16) &&
+          u32(finish + 4) === packed &&
+          u32(finish + 8) === size,
+      );
+      finish += 12;
+    }
     requireZip(
-      stop <= directory && ranges.every(([a, b]) => stop <= a || local >= b),
+      finish <= directory &&
+        ranges.every(([a, b]) => finish <= a || local >= b),
     );
-    ranges.push([local, stop]);
+    ranges.push([local, finish]);
     const name = decoder.decode(bytes.slice(at + 46, at + 46 + len)),
       key = name.normalize("NFC").toLowerCase();
     requireZip(
-      safePath(name) &&
+      safePath(name.endsWith("/") ? name.slice(0, -1) : name) &&
         !names.has(key) &&
         decoder.decode(bytes.slice(local + 30, local + 30 + len)) === name &&
-        /\.(xml|rels|png|jpe?g)$/i.test(name),
+        ((name.endsWith("/") && size === 0) ||
+          /\.(xml|rels|png|jpe?g)$/i.test(name)),
     );
     names.add(key);
     const source = new Blob([bytes.slice(start, stop)]).stream();
@@ -98,7 +117,7 @@ export async function readPackage(file: Blob) {
         crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
     }
     requireZip(used === size && ~crc >>> 0 === u32(at + 16));
-    parts.set(name, data);
+    if (!name.endsWith("/")) parts.set(name, data);
     at += 46 + len + u16(at + 30) + u16(at + 32);
   }
   requireZip(at === end);

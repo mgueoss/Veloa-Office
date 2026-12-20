@@ -96,3 +96,65 @@ test("Tabela variável, Tab, linha, coluna e reabertura", async ({
   await p.getByLabel("Imprimir ou salvar como PDF").click();
   await expect(p.locator(".sheet")).toContainText("Produto");
 });
+test("imagem local, edição, backup, restauração e DOCX", async ({
+  page: p,
+}) => {
+  const a = JSON.parse(
+    await (
+      await import("node:fs/promises")
+    ).readFile("tests/pixel.json", "utf8"),
+  );
+  await p.goto("./");
+  await p.locator(".cards button").first().click();
+  const button = (name: string) => p.getByRole("button", { name, exact: true });
+  await button("Imagem").click();
+  await p
+    .getByLabel("Arquivo de imagem")
+    .setInputFiles({
+      name: "teste.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(a.encoded, "base64"),
+    });
+  await p.getByLabel("Texto alternativo").fill("Amostra");
+  await button("Aplicar").click();
+  const img = p.locator(".tiptap img");
+  await img.click();
+  await button("Imagem").click();
+  await p.getByLabel("Largura em pixels").fill("180");
+  await button("Aplicar").click();
+  await expect(p.getByText("Salvo neste dispositivo")).toBeVisible();
+  await p.reload();
+  await expect(img).toHaveAttribute("width", "180");
+  await expect(img).toHaveAttribute("alt", "Amostra");
+  await expect
+    .poll(() => img.evaluate((e) => (e as HTMLImageElement).naturalWidth))
+    .toBe(40);
+  await p.getByLabel("Imprimir ou salvar como PDF").click();
+  await expect(p.locator(".sheet image")).toBeVisible();
+  await p.screenshot({ path: "test-results/imagem.png" });
+  await button("Voltar à edição").click();
+  await button("Exportar").click();
+  const d = p.waitForEvent("download");
+  await button("Documento Word (.docx)").click();
+  const file = await d;
+  await file.saveAs("test-results/imagem.docx");
+  await p
+    .getByLabel("Selecionar DOCX")
+    .setInputFiles("test-results/imagem.docx");
+  await button("Importar cópia").click();
+  await expect(p.getByLabel("Título do documento")).toHaveValue(/cópia/);
+  await expect(img).toHaveAttribute("alt", "Amostra");
+  await button("Voltar").click();
+  await p.getByLabel("Preferências").click();
+  const backup = p.waitForEvent("download");
+  await button("Exportar backup").click();
+  const path = await (await backup).path();
+  const json = JSON.parse(
+    await (await import("node:fs/promises")).readFile(path, "utf8"),
+  );
+  expect(json.data.assets).toEqual([a]);
+  expect(json.version).toBe(3);
+  await p.locator("#import").setInputFiles(path);
+  await button("Substituir tudo").click();
+  await expect(p.getByText("Backup restaurado.")).toBeVisible();
+});

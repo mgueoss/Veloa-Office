@@ -4,6 +4,7 @@ import tailwind from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 export default defineConfig(({ mode }) => ({
   base: "./",
+  worker: { format: "es" },
   plugins: [
     mode !== "native" && {
       name: "production-csp",

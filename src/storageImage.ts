@@ -29,3 +29,21 @@ export async function readImage(id: string) {
   const { mime } = await inspect(bytes, id);
   return new Blob([bytes], { type: mime });
 }
+export async function resolveImages(doc: import("@tiptap/core").JSONContent) {
+  const { ids, dimensions } = await import("./writer/assets");
+  const media = new Map<
+    string,
+    {
+      bytes: Uint8Array<ArrayBuffer>;
+      width: number;
+      height: number;
+      mime: string;
+    }
+  >();
+  for (const id of ids(doc)) {
+    const bytes = new Uint8Array(await (await readImage(id)).arrayBuffer());
+    media.set(id, { bytes, ...dimensions(bytes) });
+  }
+  return media;
+}
+export type Media = Awaited<ReturnType<typeof resolveImages>>;

@@ -57,3 +57,24 @@ it("compõe um parágrafo longo e uma tabela multipágina", async () => {
     expect(strFromU8(bytes.slice(0, 5))).toBe("%PDF-");
   }
 }, 30000);
+it("divide uma célula longa em tabela de larguras distintas", async () => {
+  const rows = [
+    ["A", "B", "C"],
+    ["Antes", "início " + "conteúdo ".repeat(2000) + "fim", "Depois"],
+  ];
+  const table = {
+    type: "table",
+    content: rows.map((values, i) => ({
+      type: "tableRow",
+      content: values.map((v, j) => ({
+        type: i ? "tableCell" : "tableHeader",
+        attrs: { colwidth: [[90, 270, 120][j]] },
+        content: [paragraph(v)],
+      })),
+    })),
+  };
+  await record(
+    "celula.pdf",
+    await renderPdf({ type: "doc", content: [table] }),
+  );
+}, 30000);

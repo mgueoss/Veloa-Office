@@ -112,6 +112,19 @@ function Paper({ sheet }: { sheet: Sheet }) {
       fill="#000"
     >
       {sheet.items.map((entry, index) => {
+        if (entry.type === "image") {
+          const m = entry.item;
+          return (
+            <image
+              key={index}
+              href={m.src}
+              x={m.x}
+              y={m.y}
+              width={m._width}
+              height={m._height}
+            />
+          );
+        }
         if (entry.type === "vector") {
           const v = entry.item;
           if (v.type === "ellipse")

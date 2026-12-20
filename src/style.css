@@ -1022,3 +1022,17 @@ form select,
     padding: 10px;
   }
 }
+.tiptap img {
+  max-width: 100%;
+  height: auto;
+  margin: 12px 0;
+}
+.tiptap img.ProseMirror-selectednode {
+  outline: 3px solid var(--brand);
+}
+@media (max-width: 1100px) {
+  .toolbar,
+  .extra {
+    flex-wrap: wrap;
+  }
+}

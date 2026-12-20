@@ -1,3 +1,4 @@
+import type { Media } from "../storageImage";
 import { getPage } from "./page";
 import type { JSONContent } from "@tiptap/core";
 import { strToU8, zipSync } from "fflate";
@@ -87,9 +88,30 @@ function paragraph(node: JSONContent): string {
     "</w:p>"
   );
 }
-export function renderDocx(document: JSONContent) {
+export function renderDocx(document: JSONContent, media: Media = new Map()) {
   const pg = getPage(document.attrs?.page);
-  const body = (document.content ?? []).map(paragraph).join("");
+  const pictures: Record<string, Uint8Array> = {};
+  let relations = "";
+  const body = (document.content ?? [])
+    .map((n, i) => {
+      if (n.type !== "image") return paragraph(n);
+      const id = n.attrs!.assetId,
+        m = media.get(id);
+      if (!m) throw Error("Imagem ausente.");
+      const path = "media/" + id + (m.mime === "image/png" ? ".png" : ".jpg");
+      pictures["word/" + path] = m.bytes;
+      relations +=
+        '<Relationship Id="img' +
+        i +
+        '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="' +
+        path +
+        '"/>';
+      const x = n.attrs!.width * 9525,
+        y = Math.round((x * m.height) / m.width);
+      const alt = escapeXml(n.attrs!.alt).replaceAll('"', "&quot;");
+      return `<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><wp:extent cx="${x}" cy="${y}"/><wp:docPr id="${i + 1}" name="Imagem" descr="${alt}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="Imagem"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img${i}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${x}" cy="${y}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+    })
+    .join("");
   const [w, h] = pg.paper === "A4" ? [11906, 16838] : [12240, 15840];
   const twips = (mm: number) => Math.round((mm * 1440) / 25.4);
   const section = `<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId3"/><w:pgSz w:w="${pg.landscape ? h : w}" w:h="${pg.landscape ? w : h}" w:orient="${pg.landscape ? "landscape" : "portrait"}"/><w:pgMar w:top="${twips(pg.top)}" w:right="${twips(pg.right)}" w:bottom="${twips(pg.bottom)}" w:left="${twips(pg.left)}" w:header="${twips(pg.top / 2)}" w:footer="${twips(pg.bottom / 2)}" w:gutter="0"/></w:sectPr>`;
@@ -119,13 +141,15 @@ export function renderDocx(document: JSONContent) {
         target +
         '"/>' +
         (type === "styles"
-          ? '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>'
+          ? '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' +
+            relations
           : "") +
         "</Relationships>",
     );
   const files = {
+    ...pictures,
     "[Content_Types].xml": strToU8(
-      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>',
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>',
     ),
     "_rels/.rels": relation("officeDocument", "word/document.xml"),
     "word/_rels/document.xml.rels": relation("styles", "styles.xml"),

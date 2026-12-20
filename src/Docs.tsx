@@ -261,7 +261,10 @@ export default function Writer({
       const target = filename(name()) + (pdf ? ".pdf" : ".docx");
       const blob = pdf
         ? await (await import("./writer/pdf")).renderPdf(snapshot)
-        : (await import("./writer/docx")).renderDocx(snapshot);
+        : (await import("./writer/docx")).renderDocx(
+            snapshot,
+            await (await import("./storageImage")).resolveImages(snapshot),
+          );
       if (!native) {
         download(target, blob);
         show(false);
@@ -291,6 +294,11 @@ export default function Writer({
   }
   async function output(html: boolean) {
     if (!editor) return;
+    if (
+      editor.getJSON().content?.some((n) => n.type === "image") &&
+      !confirm("Este formato omite as imagens. Continuar?")
+    )
+      return;
     const escaped = document.createElement("span");
     escaped.textContent = name();
     const content = html

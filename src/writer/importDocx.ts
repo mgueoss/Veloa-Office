@@ -1,3 +1,4 @@
+import { inspect } from "./assets";
 import { defaultPage } from "./page";
 import { SaxesParser } from "saxes";
 import type { JSONContent } from "@tiptap/core";
@@ -11,6 +12,11 @@ function valid(condition: unknown): asserts condition {
   if (!condition) throw Error("Estrutura DOCX não suportada ou insegura.");
 }
 export async function importDocx(file: Blob) {
+  const drawings = new Map<
+    JSONContent,
+    { rid: string; width: number; alt: string }
+  >();
+  const media = new Map<string, Uint8Array<ArrayBuffer>>();
   const parts = await readPackage(file);
   const page = { ...defaultPage, numbered: false };
   const bands = new Map<string, { text: string; fields: string[] }>();
@@ -28,7 +34,8 @@ export async function importDocx(file: Blob) {
     body = false;
   for (const [path, bytes] of parts) {
     if (!/\.(xml|rels)$/i.test(path)) {
-      warn("Imagens omitidas");
+      if (!path.startsWith("docProps/") && !path.startsWith("word/media/"))
+        warn("Imagens omitidas");
       continue;
     }
     const band = /^word\/(header|footer)\d+\.xml$/.test(path)
@@ -126,6 +133,24 @@ export async function importDocx(file: Blob) {
         band.fields.push(attr("instr", word).trim());
       if (path !== "word/document.xml") return;
       if (!parent) valid(tag.uri === word && name === "document");
+      if (name === "drawing" && tag.uri === word) {
+        valid(p && !cell && !drawings.has(p));
+        drawings.set(p, { rid: "", width: 0, alt: "" });
+        return;
+      }
+      if (p && stack.includes("drawing")) {
+        const image = drawings.get(p);
+        valid(image);
+        if (name === "anchor") valid(false);
+        if (name === "extent")
+          image.width = Math.round(Number(attr("cx")) / 9525);
+        if (name === "docPr") image.alt = attr("descr");
+        if (name === "blip") {
+          valid(!image.rid);
+          image.rid = attr("embed", office.slice(0, -1));
+        }
+        return;
+      }
       if (tag.uri !== word) {
         warn("Elementos externos omitidos");
         return;
@@ -235,7 +260,7 @@ export async function importDocx(file: Blob) {
         [
           "altChunk",
           "object",
-          "drawing",
+
           "fldChar",
           "pict",
           "subDoc",
@@ -281,6 +306,29 @@ export async function importDocx(file: Blob) {
       warn("Partes auxiliares omitidas");
   }
   valid(main && entry && body && content.length);
+  const resolved = new Map<string, string>();
+  for (const [node, d] of drawings) {
+    valid(
+      !node.content?.length &&
+        d.width >= 1 &&
+        d.width <= 2000 &&
+        d.alt.length <= 512,
+    );
+    const path = targets.get(d.rid);
+    valid(path && path.startsWith("word/media/"));
+    let id = resolved.get(path);
+    if (!id) {
+      const source = parts.get(path);
+      valid(source && source.length <= 8388608);
+      const bytes = new Uint8Array(source);
+      id = (await inspect(bytes)).id;
+      media.set(id, bytes);
+      resolved.set(path, id);
+    }
+    delete node.content;
+    node.type = "image";
+    node.attrs = { assetId: id, width: d.width, alt: d.alt };
+  }
   for (const k of ["header", "footer"] as const) {
     const id = refs.get(k);
     if (!id) continue;
@@ -294,6 +342,7 @@ export async function importDocx(file: Blob) {
     warn("Cabeçalho ou rodapé simplificado");
   }
   return {
+    media,
     data: { type: "doc", attrs: { page }, content },
     warnings: Array.from(
       warnings,

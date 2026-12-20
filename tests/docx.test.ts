@@ -93,3 +93,39 @@ it("tabela com larguras e cabeçalho volta editável", async () => {
   data.content[0].content[0].content.pop();
   expect(() => checkDoc(data)).toThrow();
 });
+it("aceita diretório, comentário ZIP e descritor de dados verificado", async () => {
+  const { Zip, ZipPassThrough } = await import("fflate");
+  const bytes = new Uint8Array(
+    await renderDocx({
+      type: "doc",
+      content: [{ type: "paragraph" }],
+    }).arrayBuffer(),
+  );
+  const chunks: BlobPart[] = [];
+  const zip = new Zip((err, b) => {
+    if (err) throw err;
+    chunks.push(new Uint8Array(b));
+  });
+  const parts = unzipSync(bytes);
+  for (const [name, data] of Object.entries({
+    "word/": new Uint8Array(),
+    ...parts,
+  })) {
+    const f = new ZipPassThrough(name);
+    zip.add(f);
+    f.push(data, true);
+  }
+  zip.end();
+  const raw = new Uint8Array(await new Blob(chunks).arrayBuffer());
+  // fflate omite o bit 3 no diretório central de arquivos transmitidos.
+  const view = new DataView(raw.buffer);
+  for (
+    let i = view.getUint32(raw.length - 6, true);
+    i < raw.length - 22;
+    i += 46 + view.getUint16(i + 28, true)
+  )
+    raw[i + 8] |= 8;
+  raw[raw.length - 2] = 3;
+  const file = new Blob([raw, "abc"]);
+  expect((await importDocx(file)).data.content[0].type).toBe("paragraph");
+});

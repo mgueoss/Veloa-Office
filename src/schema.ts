@@ -9,7 +9,7 @@ export const extensions = [
     name: "image",
     group: "block",
     atom: true,
-    draggable: true,
+    draggable: false,
     addAttributes() {
       return {
         assetId: { default: null },
