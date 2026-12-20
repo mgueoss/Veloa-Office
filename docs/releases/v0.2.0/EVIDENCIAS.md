@@ -13,3 +13,9 @@ O documento sintético contém um título, um parágrafo de duas mil palavras e 
 - [Tabela no editor](tabela.png) após inserir linha e coluna, salvar e recarregar. [DOCX independente da captura](tabela.docx) com 2 × 2 células. python-docx 1.2.0 leu Produto, Valor, Livro e R$ 21. Contrato compartilhado em tests/table.json.
 - Playwright em tests/import.spec.ts, Vitest em tests/docx.test.ts e tests/unit.test.ts, Rust em src-tauri/tests/storage.rs. A saída direta e a prévia usam a mesma definição pdfmake 0.3.16. O adaptador lê o plano interno do motor, desenha texto SVG com Roboto local e imprime o mesmo SVG. Revalidar ao atualizar pdfmake. A comparação visual completa com PDF direto e impressão no WebView2 ainda é necessária.
 - A CI de 7100b60 identificou que o seletor de DOCX e o de backup precisavam de seletores distintos. O teste Windows agora usa Ctrl+O para DOCX e Preferências para backup. O Playwright aguarda o campo de backup pelo ID. As verificações de recusa e restauração continuam obrigatórias.
+
+## Writer r2 · ce56130
+
+[Prévia no Chromium](imagem.png) e [documento editável](imagem.docx). A imagem sintética tem 40 × 20 pixels. O teste em tests/import.spec.ts alterou a largura para 180 px, reabriu, exportou, importou e restaurou o backup. python-docx encontrou uma imagem de 1.714.500 EMU de largura e o mesmo SHA-256 de tests/pixel.json. O teste de tipografia confere 24 pt, cor e prévia após reabertura.
+
+O teste large_asset_backup cria duas imagens RGB sintéticas de 1500 × 1500, exporta mais de 16 MiB e restaura em outra base. assets_roundtrip cobre hash inválido, duplicação de bytes, referência ausente e rascunho. A saída test-results/writer/celula.pdf de pnpm test teve 10 páginas e 2 mil ocorrências de conteúdo segundo pdftotext. A prova usa três colunas de larguras diferentes.
