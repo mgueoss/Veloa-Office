@@ -1,5 +1,14 @@
 # Histórico de alterações
 
+## 0.2.0 · Writer em desenvolvimento
+
+- Writer r2 inclui imagens locais por hash, backup v3 com mídia, seleção de tamanho e cor, tabelas proporcionais e suporte a mais pacotes DOCX.
+- Importação DOCX em uma cópia, tabelas editáveis, tachado, quebra antes do parágrafo e prévia de impressão paginada com cabeçalho, rodapé e zoom.
+- SQLite e Dexie v2, cópia SQLite antes da migração e leitura de backups anteriores. Ctrl+O abre DOCX. A restauração fica em Preferências.
+- Corrigida a sequência de teclado para importar backups no teste Windows.
+- Primeira exportação DOCX e geração de PDF selecionável com fonte local e paginação.
+- Provas de conversão com Poppler e python-docx.
+
 ## 0.1.1 · Native · candidata
 
 - O desktop passou a usar Tauri 2, WebView2 e SQLite com transações, revisões e rascunhos recuperáveis. A Web mantém Dexie, IndexedDB e PWA.

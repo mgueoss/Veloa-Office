@@ -4,6 +4,7 @@ import tailwind from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 export default defineConfig(({ mode }) => ({
   base: "./",
+  worker: { format: "es" },
   plugins: [
     mode !== "native" && {
       name: "production-csp",
@@ -11,7 +12,7 @@ export default defineConfig(({ mode }) => ({
       transformIndexHtml(html) {
         return html.replace(
           "<head>",
-          `<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'">`,
+          `<head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'">`,
         );
       },
     },
@@ -30,7 +31,7 @@ export default defineConfig(({ mode }) => ({
           icons: [{ src: "veloa.svg", sizes: "any", type: "image/svg+xml" }],
         },
         workbox: {
-          globPatterns: ["**/*.{html,css,js,svg,woff2,webmanifest}"],
+          globPatterns: ["**/*.{html,css,js,svg,ttf,woff2,webmanifest}"],
           clientsClaim: true,
         },
       }),

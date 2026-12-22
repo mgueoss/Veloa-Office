@@ -1,3 +1,5 @@
+import { Setup, Preview } from "./writer/Pages";
+import OpenDocx from "./writer/OpenDocx";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useBlocker, useLocation } from "react-router-dom";
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
@@ -6,6 +8,7 @@ import {
   ArrowLeft,
   Download,
   Printer,
+  Settings2,
   FileText,
   CheckCheck,
   FileCode2,
@@ -68,6 +71,10 @@ export default function Writer({
   const ref = useRef(initial),
     title = useRef<HTMLInputElement>(null),
     bypass = useRef(false);
+  const [setup, configure] = useState(false),
+    [preview, view] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportMessage, setExportMessage] = useState("");
   const [status, report] = useState<"saved" | "saving" | Error>("saved"),
     [popup, show] = useState(false),
     [copying, wait] = useState(false),
@@ -96,6 +103,7 @@ export default function Writer({
             "em",
             "i",
             "u",
+            "s",
             "ul",
             "ol",
             "li",
@@ -126,7 +134,22 @@ export default function Writer({
     }
   }, [editor]);
   useEffect(() => {
-    if (!native || !editor) return;
+    if (!editor) return;
+    if (!native) {
+      const print = (event: KeyboardEvent) => {
+        if (
+          (event.ctrlKey || event.metaKey) &&
+          event.key === "p" &&
+          !document.querySelector("dialog[open]")
+        ) {
+          event.preventDefault();
+          if (document.querySelector(".preview .sheet")) window.print();
+          else view(true);
+        }
+      };
+      window.addEventListener("keydown", print);
+      return () => window.removeEventListener("keydown", print);
+    }
     if (recovered) queue.changed();
     let draftTimer: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
@@ -145,10 +168,10 @@ export default function Writer({
     const key = async (e: KeyboardEvent) => {
       if (!e.ctrlKey || document.querySelector("dialog[open]")) return;
       const k = e.key.toLowerCase();
-      if (!["s", "o", "n", "k", "p"].includes(k)) return;
+      if (!["s", "n", "k", "p"].includes(k)) return;
       e.preventDefault();
       if (k === "p") {
-        window.print();
+        view(true);
         return;
       }
       if (!(await queue.flush())) return;
@@ -160,7 +183,6 @@ export default function Writer({
         }
       }
       if (k === "k") go("/home", { state: { search: true } });
-      if (k === "o") go("/settings?import=1", { state: { picker: true } });
     };
     window.addEventListener("keydown", key, true);
     const unlisten = import("@tauri-apps/api/window").then(
@@ -230,8 +252,53 @@ export default function Writer({
       wait(false);
     }
   }
+  async function exportWriter(pdf: boolean) {
+    if (!editor || exporting) return;
+    setExporting(true);
+    setExportMessage("Preparando arquivo…");
+    try {
+      const snapshot = verified(editor);
+      const target = filename(name()) + (pdf ? ".pdf" : ".docx");
+      const blob = pdf
+        ? await (await import("./writer/pdf")).renderPdf(snapshot)
+        : (await import("./writer/docx")).renderDocx(
+            snapshot,
+            await (await import("./storageImage")).resolveImages(snapshot),
+          );
+      if (!native) {
+        download(target, blob);
+        show(false);
+        return;
+      }
+      if (blob.size > 64 * 1024 * 1024) throw Error("Arquivo acima de 64 MiB.");
+      const encoded = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1]);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      const saved = await office<boolean>({
+        kind: "saveWriter",
+        filename: target,
+        encoded,
+        pdf,
+      });
+      setExportMessage(saved ? "Arquivo salvo." : "Exportação cancelada.");
+    } catch (error) {
+      setExportMessage(
+        error instanceof Error ? error.message : "Falha na exportação.",
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
   async function output(html: boolean) {
     if (!editor) return;
+    if (
+      editor.getJSON().content?.some((n) => n.type === "image") &&
+      !confirm("Este formato omite as imagens. Continuar?")
+    )
+      return;
     const escaped = document.createElement("span");
     escaped.textContent = name();
     const content = html
@@ -240,6 +307,14 @@ export default function Writer({
         "</title><body>" +
         DOMPurify.sanitize(editor.getHTML(), {
           ALLOWED_TAGS: [
+            "span",
+            "table",
+            "tr",
+            "th",
+            "td",
+            "tbody",
+            "colgroup",
+            "col",
             "p",
             "h1",
             "h2",
@@ -247,6 +322,7 @@ export default function Writer({
             "strong",
             "em",
             "u",
+            "s",
             "ul",
             "ol",
             "li",
@@ -278,125 +354,167 @@ export default function Writer({
     show(false);
   }
   return (
-    <div className="writer">
-      <header>
-        <button
-          aria-label="Voltar"
-          title="Voltar"
-          onClick={() => go(loc.state?.from ?? "/home")}
-        >
-          <ArrowLeft />
-        </button>
-        <span className="docIcon">
-          <FileText />
-        </span>
-        <input
-          readOnly={copying}
-          ref={title}
-          aria-label="Título do documento"
-          maxLength={255}
-          defaultValue={recovered?.name ?? initial.name}
-          onChange={() => queue.changed()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") editor.commands.focus();
-          }}
-          onBlur={(e) => {
-            e.target.value = name();
-          }}
-        />
-        <span className="saved" role="status">
-          {status === "saved" ? (
-            <>
-              <CheckCheck />
-              Salvo neste dispositivo
-            </>
-          ) : status === "saving" ? (
-            "Salvando…"
-          ) : (
-            "Não salvo"
-          )}
-        </span>
-        <button
-          title="Imprimir ou salvar como PDF"
-          aria-label="Imprimir ou salvar como PDF"
-          onClick={() => window.print()}
-        >
-          <Printer />
-        </button>
-        <button
-          className="primary"
-          aria-label="Exportar"
-          onClick={() => show(true)}
-        >
-          <Download />
-          <span>Exportar</span>
-        </button>
-      </header>
-      {status instanceof Error && (
-        <div role="alert" className="failure">
-          {status instanceof Conflict
-            ? "Conflito de versões."
-            : status instanceof InvalidContent
-              ? "Estrutura muito complexa. Simplifique o documento."
-              : status instanceof StorageError
-                ? status.message
-                : "Falha ao salvar. Verifique o espaço disponível."}{" "}
-          Seu texto está em memória. Exporte uma cópia antes de sair.
-          <button onClick={() => queue.flush()}>Tentar novamente</button>
-          <button disabled={copying} onClick={copy}>
-            Criar cópia
+    <>
+      {" "}
+      {setup && <Setup editor={editor} close={() => configure(false)} />}{" "}
+      {preview && <Preview editor={editor} close={() => view(false)} />}{" "}
+      <div
+        className="writer"
+        inert={preview}
+        style={preview ? { display: "none" } : undefined}
+      >
+        <header>
+          <button
+            aria-label="Voltar"
+            title="Voltar"
+            onClick={() => go(loc.state?.from ?? "/home")}
+          >
+            <ArrowLeft />
           </button>
-          {status instanceof Conflict && (
-            <button
-              onClick={() => {
-                if (
-                  confirm("Descartar alterações locais e abrir a versão salva?")
-                ) {
-                  bypass.current = true;
-                  location.reload();
-                }
-              }}
-            >
-              Recarregar versão salva
+          <span className="docIcon">
+            <FileText />
+          </span>
+          <input
+            readOnly={copying}
+            ref={title}
+            aria-label="Título do documento"
+            maxLength={255}
+            defaultValue={recovered?.name ?? initial.name}
+            onChange={() => queue.changed()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") editor.commands.focus();
+            }}
+            onBlur={(e) => {
+              e.target.value = name();
+            }}
+          />
+          <button
+            title="Configurar página"
+            aria-label="Configurar página"
+            onClick={() => configure(true)}
+          >
+            <Settings2 />
+          </button>
+          <OpenDocx flush={() => queue.flush()} />
+          <span className="saved" role="status">
+            {status === "saved" ? (
+              <>
+                <CheckCheck />
+                Salvo neste dispositivo
+              </>
+            ) : status === "saving" ? (
+              "Salvando…"
+            ) : (
+              "Não salvo"
+            )}
+          </span>
+          <button
+            title="Imprimir ou salvar como PDF"
+            aria-label="Imprimir ou salvar como PDF"
+            onClick={() => view(true)}
+          >
+            <Printer />
+          </button>
+          <button
+            className="primary"
+            aria-label="Exportar"
+            onClick={() => {
+              setExportMessage("");
+              show(true);
+            }}
+          >
+            <Download />
+            <span>Exportar</span>
+          </button>
+        </header>
+        {status instanceof Error && (
+          <div role="alert" className="failure">
+            {status instanceof Conflict
+              ? "Conflito de versões."
+              : status instanceof InvalidContent
+                ? "Estrutura muito complexa. Simplifique o documento."
+                : status instanceof StorageError
+                  ? status.message
+                  : "Falha ao salvar. Verifique o espaço disponível."}{" "}
+            Seu texto está em memória. Exporte uma cópia antes de sair.
+            <button onClick={() => queue.flush()}>Tentar novamente</button>
+            <button disabled={copying} onClick={copy}>
+              Criar cópia
             </button>
-          )}
-          {copyError && "Falha na cópia. Use Exportar."}
-        </div>
-      )}
-      <Toolbar editor={editor} />
-      <div className="canvas">
-        <EditorContent editor={editor} className="paper" />
-      </div>
-      <footer>
-        <span>
-          <FileText />
-          Veloa Docs
-        </span>
-        <Counter editor={editor} />
-      </footer>
-      {popup && (
-        <Modal title="Exportar documento" close={() => show(false)}>
-          <div className="options">
-            <button onClick={() => output(false)}>
-              <FileText />
-              Texto simples (.txt)
-            </button>
-            <button onClick={() => output(true)}>
-              <FileCode2 />
-              Página HTML (.html)
-            </button>
-            <button
-              onClick={() => {
-                show(false);
-                setTimeout(() => window.print(), 100);
-              }}
-            >
-              <Printer />
-              Imprimir ou salvar como PDF
-            </button>
+            {status instanceof Conflict && (
+              <button
+                onClick={() => {
+                  if (
+                    confirm(
+                      "Descartar alterações locais e abrir a versão salva?",
+                    )
+                  ) {
+                    bypass.current = true;
+                    location.reload();
+                  }
+                }}
+              >
+                Recarregar versão salva
+              </button>
+            )}
+            {copyError && "Falha na cópia. Use Exportar."}
           </div>
-        </Modal>
-      )}
-    </div>
+        )}
+        <Toolbar editor={editor} />
+        <div className="canvas">
+          <EditorContent editor={editor} className="paper" />
+        </div>
+        <footer>
+          <span>
+            <FileText />
+            Veloa Docs
+          </span>
+          <Counter editor={editor} />
+        </footer>
+        {popup && (
+          <Modal
+            title="Exportar documento"
+            close={() => {
+              if (!exporting) show(false);
+            }}
+          >
+            <fieldset className="options" disabled={exporting}>
+              <button onClick={() => exportWriter(false)}>
+                <FileText />
+                Documento Word (.docx)
+              </button>
+              {native && (
+                <button onClick={() => exportWriter(true)}>
+                  <Download />
+                  PDF com texto selecionável (.pdf)
+                </button>
+              )}
+              <button onClick={() => output(false)}>
+                <FileText />
+                Texto simples (.txt)
+              </button>
+              <button onClick={() => output(true)}>
+                <FileCode2 />
+                Página HTML (.html)
+              </button>
+              <button
+                onClick={() => {
+                  show(false);
+                  view(true);
+                }}
+              >
+                <Printer />
+                Imprimir ou salvar como PDF
+              </button>
+            </fieldset>
+            <p>
+              O DOCX não preserva fonte, destaque, espaçamento, recuo nem
+              destinos de links. O backup mantém esses dados.
+            </p>
+            <p role="status">{exportMessage}</p>
+          </Modal>
+        )}
+      </div>
+    </>
   );
 }

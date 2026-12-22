@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 if (!process.env.GITHUB_ACTIONS) throw Error("Somente no runner descartável");
@@ -17,6 +19,22 @@ try {
     content.data.content[0].content[0].text,
     migrated ? "Conteúdo sintético do Electron" : "Persistencia SQLite",
   );
+  if (process.argv.includes("--image")) {
+    const pixel = JSON.parse(readFileSync("tests/pixel.json", "utf8"));
+    const image = content.data.content.find((n) => n.type === "image");
+    assert.equal(image.attrs.assetId, pixel.id);
+    const row = db
+      .prepare(
+        "SELECT bytes FROM assets JOIN asset_refs ON asset_refs.asset=assets.id WHERE doc=? AND draft=0 AND asset=?",
+      )
+      .get(item.id, pixel.id);
+    assert.equal(
+      createHash("sha256").update(row.bytes).digest("hex"),
+      pixel.id,
+    );
+    assert.equal(Buffer.from(row.bytes).toString("base64"), pixel.encoded);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM drafts").get().n, 0);
+  }
   assert.ok(content.revision > 1);
   console.log("Título e texto confirmados na revisão", content.revision);
 } finally {

@@ -90,6 +90,46 @@ pub fn ancestors<'a>(tree: &'a Tree, n: &V) -> Result<Vec<&'a V>> {
 pub fn visible(tree: &Tree, n: &V) -> Result<bool> {
     Ok(n["trashedAt"].is_null() && ancestors(tree, n)?.iter().all(|p| p["trashedAt"].is_null()))
 }
+fn safe_link(s: &str) -> bool {
+    if s.len() > 2048 || !s.bytes().all(|c| c.is_ascii_graphic()) {
+        return false;
+    }
+    let host = if let Some(mail) = s.strip_prefix("mailto:") {
+        let Some((user, h)) = mail.split_once('@') else {
+            return false;
+        };
+        if user.is_empty()
+            || !user
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._+-".contains(&c))
+        {
+            return false;
+        }
+        h
+    } else if let Some(web) = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+    {
+        let at = web.find(['/', '?', '#']).unwrap_or(web.len());
+        if !web[at..]
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._~:/?#@!$&'()*+,;=%-".contains(&c))
+        {
+            return false;
+        }
+        &web[..at]
+    } else {
+        return false;
+    };
+    host.rsplit_once('.')
+        .is_some_and(|(_, tld)| tld.len() >= 2 && tld.bytes().all(|c| c.is_ascii_alphabetic()))
+        && host.split('.').all(|part| {
+            (1..=63).contains(&part.len())
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+}
 fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
     *count += 1;
     require(depth <= 48 && *count <= 100000)?;
@@ -104,16 +144,135 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
         require(matches!(tag, "text" | "hardBreak"))?;
         let mut seen = HashSet::new();
         for m in marks.as_array().ok_or(Error::Validation)? {
+            if m["type"] == "writerLink" {
+                fields(m, &["type", "attrs"])?;
+                fields(&m["attrs"], &["href"])?;
+                require(seen.insert("writerLink") && safe_link(string(&m["attrs"], "href")?))?;
+                continue;
+            }
+            if m["type"] == "typography" {
+                fields(m, &["type", "attrs"])?;
+                let a = &m["attrs"];
+                require(a.as_object().is_some_and(|map| {
+                    map.keys()
+                        .all(|k| matches!(k.as_str(), "size" | "color" | "family" | "highlight"))
+                }))?;
+                if let Some(f) = a.get("family") {
+                    require(matches!(f.as_str(), Some("Roboto" | "Liberation Serif")))?;
+                }
+                require(
+                    a["highlight"].is_null()
+                        || matches!(
+                            a["highlight"].as_str(),
+                            Some("#fff2a8" | "#c0f4d8" | "#cde5ff" | "#ffd4df")
+                        ),
+                )?;
+                let c = string(a, "color")?;
+                require(
+                    seen.insert("typography")
+                        && matches!(a["size"].as_u64(), Some(6..=96))
+                        && c.len() == 7
+                        && c.starts_with('#')
+                        && c[1..]
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+                )?;
+                continue;
+            }
             fields(m, &["type"])?;
             let t = string(m, "type")?;
-            require(matches!(t, "bold" | "italic" | "underline") && seen.insert(t))?;
+            require(matches!(t, "bold" | "italic" | "underline" | "strike") && seen.insert(t))?;
         }
+    }
+    if matches!(tag, "tableCell" | "tableHeader") {
+        let a = &v["attrs"];
+        require(a["colspan"] == 1 && a["rowspan"] == 1 && a.get("colwidth").is_some())?;
+    }
+    if tag == "image" {
+        let a = &v["attrs"];
+        fields(a, &["assetId", "width", "alt"])?;
+        let hash = string(a, "assetId")?;
+        return require(
+            depth == 1
+                && !obj.contains_key("content")
+                && hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                && matches!(a["width"].as_u64(), Some(1..=2000))
+                && string(a, "alt")?.encode_utf16().count() <= 512,
+        );
     }
     if let Some(a) = obj.get("attrs") {
         let attrs = a.as_object().ok_or(Error::Validation)?;
-        require(matches!(tag, "heading" | "paragraph" | "orderedList"))?;
+        if tag == "doc" {
+            fields(a, &["page"])?;
+        }
+        require(matches!(
+            tag,
+            "doc" | "heading" | "paragraph" | "orderedList" | "tableCell" | "tableHeader"
+        ))?;
         for (key, value) in attrs {
             require(match (tag, key.as_str()) {
+                ("tableCell" | "tableHeader", "colspan" | "rowspan") => value == 1,
+                ("tableCell" | "tableHeader", "align") => {
+                    value.is_null() || matches!(value.as_str(), Some("left" | "right" | "center"))
+                }
+                ("tableCell" | "tableHeader", "colwidth") => {
+                    value.is_null()
+                        || value.as_array().is_some_and(|a| {
+                            a.len() == 1 && matches!(a[0].as_u64(), Some(1..=10000))
+                        })
+                }
+                ("doc", "page") => {
+                    if !value.is_null() {
+                        fields(
+                            value,
+                            &[
+                                "version",
+                                "paper",
+                                "landscape",
+                                "top",
+                                "right",
+                                "bottom",
+                                "left",
+                                "header",
+                                "footer",
+                                "numbered",
+                            ],
+                        )?;
+                        require(
+                            value["version"] == 2
+                                && matches!(string(value, "paper")?, "A4" | "LETTER")
+                                && value["landscape"].is_boolean()
+                                && value["numbered"].is_boolean(),
+                        )?;
+                        for k in ["top", "right", "bottom", "left"] {
+                            require(matches!(value[k].as_u64(), Some(15..=50)))?;
+                        }
+                        for k in ["header", "footer"] {
+                            let line = string(value, k)?;
+                            require(
+                                line.encode_utf16().count() <= 48
+                                    && !line.chars().any(char::is_control),
+                            )?;
+                        }
+                    }
+                    true
+                }
+                ("heading" | "paragraph", "spacing") => {
+                    if !value.is_null() {
+                        fields(value, &["line", "before", "after", "indent"])?;
+                        require(
+                            matches!(value["line"].as_u64(), Some(100..=300))
+                                && matches!(value["before"].as_u64(), Some(0..=72))
+                                && matches!(value["after"].as_u64(), Some(0..=72))
+                                && matches!(value["indent"].as_u64(), Some(0..=120)),
+                        )?;
+                    }
+                    true
+                }
+                ("heading" | "paragraph", "breakBefore") => value.is_boolean(),
                 ("heading", "level") => matches!(value.as_u64(), Some(1..=3)),
                 ("heading" | "paragraph", "textAlign") => {
                     value.is_null()
@@ -141,7 +300,23 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
         Some(c) => c.as_array().ok_or(Error::Validation)?.as_slice(),
     };
     require(match tag {
-        "doc" | "bulletList" | "orderedList" => !children.is_empty(),
+        "table" => {
+            let n = children
+                .first()
+                .and_then(|row| row["content"].as_array())
+                .ok_or(Error::Validation)?
+                .len();
+            (1..=100).contains(&n)
+                && children.len() <= 2000
+                && children.iter().all(|row| {
+                    row["content"]
+                        .as_array()
+                        .is_some_and(|cells| cells.len() == n)
+                })
+        }
+        "tableCell" | "tableHeader" | "tableRow" | "doc" | "bulletList" | "orderedList" => {
+            !children.is_empty()
+        }
         "listItem" => children.first().is_some_and(|c| c["type"] == "paragraph"),
         "heading" | "paragraph" => true,
         "text" | "hardBreak" => !obj.contains_key("content"),
@@ -150,8 +325,13 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
     for c in children {
         let ct = string(c, "type")?;
         require(match tag {
-            "doc" | "listItem" => {
-                matches!(ct, "paragraph" | "heading" | "bulletList" | "orderedList")
+            "table" => ct == "tableRow",
+            "tableRow" => matches!(ct, "tableCell" | "tableHeader"),
+            "doc" | "listItem" | "tableHeader" | "tableCell" => {
+                matches!(
+                    ct,
+                    "paragraph" | "heading" | "bulletList" | "orderedList" | "table" | "image"
+                )
             }
             "heading" | "paragraph" => matches!(ct, "text" | "hardBreak"),
             _ => ct == "listItem",
@@ -163,11 +343,35 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
 pub fn document(v: &V) -> Result<()> {
     visit(v, 0, &mut 0)
 }
+// Count the exact compact UTF-8 representation without allocating another backup.
+#[derive(Default)]
+struct BackupSize(usize);
+impl std::io::Write for BackupSize {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(buf.len());
+        if self.0 > LIMIT {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 pub fn backup(v: &V) -> Result<()> {
+    serde_json::to_writer(BackupSize::default(), v).map_err(|_| Error::TooLarge)?;
     fields(v, &["format", "version", "createdAt", "data"])?;
-    require(v["version"] == 1 && v["format"] == "veloa-office-backup" && time(&v["createdAt"]))?;
+    require(
+        matches!(v["version"].as_u64(), Some(1..=3))
+            && v["format"] == "veloa-office-backup"
+            && time(&v["createdAt"]),
+    )?;
     let d = &v["data"];
-    fields(d, &["nodes", "contents", "settings"])?;
+    if v["version"] == 3 {
+        fields(d, &["nodes", "contents", "settings", "assets"])?;
+    } else {
+        fields(d, &["nodes", "contents", "settings"])?;
+    }
     preferences(&d["settings"])?;
     let ns = d["nodes"].as_array().ok_or(Error::Validation)?;
     let cs = d["contents"].as_array().ok_or(Error::Validation)?;
@@ -198,7 +402,7 @@ pub fn backup(v: &V) -> Result<()> {
             ],
         )?;
         require(
-            c["schemaVersion"] == json!(1)
+            (c["schemaVersion"] == json!(1) || (v["version"] != 1 && c["schemaVersion"] == 2))
                 && c["editorType"] == "docs"
                 && revision(&c["revision"])
                 && time(&c["updatedAt"])
@@ -206,5 +410,6 @@ pub fn backup(v: &V) -> Result<()> {
         )?;
         document(&c["data"])?;
     }
-    require(docs.is_empty() && serde_json::to_vec(v)?.len() <= LIMIT)
+    crate::assets::validate(d)?;
+    require(docs.is_empty())
 }

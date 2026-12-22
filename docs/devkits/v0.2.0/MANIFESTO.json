@@ -1,0 +1,24 @@
+{
+  "produto": "Veloa Office",
+  "versao": "0.2.0",
+  "nome": "Writer",
+  "repo": "mgueoss/Veloa-Office",
+  "base_observada": "886868dbc72e78474ab9b8ac22f63c56aced9461",
+  "branch": "feature/writer-0.2.0",
+  "sha256": {
+    "00-BASELINE.md": "ad55ac352bf14ebddcaf638d6481344546563c5afa3072609947dcb5f278ec2d",
+    "01-ESCOPO.md": "8a1f9a4a1d0bed5bc6fa330d4b542be7484287898b88870108782f56768b2985",
+    "02-ARQUITETURA.md": "8878192f6d456133b38450f5f524e3dd2cd4d58c7f23b408821d92b5c813597e",
+    "03-LAYOUT.md": "6f7ab6de7600ec52fc1da45d06b74e08c93a7432aadbd021c50bc1d345a1cb78",
+    "04-EDITOR.md": "5c55b96388407ec28f4d3e115746ae08cca682ec848399fadf8ea31d28b38342",
+    "05-DOCX.md": "d666b5af3fee419282dd5c24071f45562ba22410e529961db7d3a28ab6980714",
+    "06-PDF.md": "4ae55e245f6381c26b088dff05375bb668add97e5205abfc2feee4ff4b94868a",
+    "07-SEGURANCA-MIGRACAO.md": "83ad5538728721f5c283118f09ba12be90093945fd047c787723b06de236860a",
+    "08-QUALIDADE.md": "62565bb10df1e6af073278ea64e7b681d6202af428aa4a10eec1e19456adcb4b",
+    "09-ACEITE.md": "1bd54fd2d175bafdf7f3159fb08c93446b8f04f2c3a52e8bd2eff1db5cc7cea7",
+    "10-EXECUCAO.md": "c5aa3845b22c49188939b7efe1ca9909957582a0d37a704655ad0ceddf3ee2ab",
+    "AGENTS-ADENDO.md": "b762e8e70adb052b10e61913ca2973770f514b9047724ed08c3e169e20254195",
+    "PROMPT-MESTRE.md": "831426b948047399c1a487c00b7f39a22343b97949a4613cf6549db794fad737",
+    "README.md": "75af7de1d42428bad28acf85817c132148c2ae3b44f7eac78972b1a91ad7e6a0"
+  }
+}

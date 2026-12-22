@@ -5,6 +5,62 @@
   font-weight: 100 900;
   font-display: swap;
 }
+@font-face {
+  font-family: "WriterRoboto";
+  src: url("pdfmake/build/fonts/Roboto/Roboto-Regular.ttf");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WriterRoboto";
+  src: url("pdfmake/build/fonts/Roboto/Roboto-Medium.ttf");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WriterRoboto";
+  src: url("pdfmake/build/fonts/Roboto/Roboto-Italic.ttf");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "WriterRoboto";
+  src: url("pdfmake/build/fonts/Roboto/Roboto-MediumItalic.ttf");
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Liberation Serif";
+  src: url("/fonts/LiberationSerif-Regular.ttf");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Liberation Serif";
+  src: url("/fonts/LiberationSerif-Bold.ttf");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Liberation Serif";
+  src: url("/fonts/LiberationSerif-Italic.ttf");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Liberation Serif";
+  src: url("/fonts/LiberationSerif-BoldItalic.ttf");
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
 :root {
   font-family: Inter, system-ui, sans-serif;
   --bg: #f7f8fc;
@@ -874,4 +930,174 @@ form select,
   .writer .toolbar button[aria-pressed="true"] {
     box-shadow: inset 0 -2px var(--focus);
   }
+}
+.page-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.page-form .wide,
+.page-form p {
+  grid-column: 1/-1;
+}
+.page-form select,
+.page-form input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  padding: 7px;
+  border-radius: 7px;
+  margin-top: 4px;
+  background: var(--bg);
+}
+.page-form label {
+  font-size: 13px;
+}
+.tiptap [data-break="page"]::before {
+  display: block;
+  content: "Quebra de página";
+  font: 12px Inter;
+  color: var(--muted);
+  border-top: 1px dashed var(--line);
+  padding: 6px 0;
+}
+.preview {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.preview header {
+  gap: 16px;
+  padding: 10px 18px;
+  display: flex;
+  align-items: center;
+  background: var(--paper);
+}
+.preview header select {
+  margin-left: auto;
+}
+.sheets {
+  overflow: auto;
+  padding: 24px;
+  flex: 1;
+}
+.sheet {
+  display: block;
+  max-width: none;
+  margin: 0 auto 20px;
+  background: white;
+  box-shadow: 0 2px 14px #14162d20;
+}
+@media print {
+  .preview header,
+  .tiptap [data-break="page"]::before {
+    display: none;
+  }
+  .preview,
+  .sheets {
+    display: block;
+    overflow: visible;
+    height: auto;
+    padding: 0;
+    zoom: 1 !important;
+  }
+  .sheet {
+    margin: 0;
+    box-shadow: none;
+    break-after: page;
+  }
+  .sheet:last-child {
+    break-after: auto;
+  }
+}
+.tiptap .tableWrapper {
+  overflow: auto;
+  margin: 14px 0;
+}
+.tiptap table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+}
+.tiptap td,
+.tiptap th {
+  position: relative;
+  border: 1px solid var(--muted);
+  min-width: 36px;
+  padding: 6px;
+  vertical-align: top;
+}
+.tiptap th {
+  background: var(--soft);
+  text-align: left;
+}
+.tiptap td p,
+.tiptap th p {
+  margin: 0;
+}
+.tiptap .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: #5345df25;
+}
+.column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--brand);
+  pointer-events: none;
+}
+.resize-cursor {
+  cursor: col-resize;
+}
+@media (max-width: 1000px) {
+  .toolbar i {
+    margin: 0 3px;
+  }
+  .toolbar button {
+    padding-inline: 6px;
+  }
+  .extra {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 600px) {
+  .preview header {
+    flex-wrap: wrap;
+    gap: 6px;
+    height: auto;
+  }
+  .preview header strong {
+    display: none;
+  }
+  .sheets {
+    padding: 10px;
+  }
+}
+.tiptap img {
+  max-width: 100%;
+  height: auto;
+  margin: 12px 0;
+}
+.tiptap img.ProseMirror-selectednode {
+  outline: 3px solid var(--brand);
+}
+@media (max-width: 1100px) {
+  .toolbar,
+  .extra {
+    flex-wrap: wrap;
+  }
+}
+
+.tiptap .writer-link {
+  text-decoration: underline;
+  text-decoration-color: var(--brand);
+  text-underline-offset: 0.15em;
+}
+.page-form input[type="color"] {
+  height: 38px;
 }

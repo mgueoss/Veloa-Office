@@ -139,7 +139,7 @@ test("A07 A08 A09 A11 A12 gestão e restauração", async ({ page: p }) => {
   await button(p, "Excluir para sempre").click();
   await expect(p.locator(".name")).toHaveCount(0);
   await prefs();
-  const file = p.locator("input[type=file]");
+  const file = p.locator("#import");
   await file.setInputFiles({
     name: "invalido.json",
     mimeType: "application/json",

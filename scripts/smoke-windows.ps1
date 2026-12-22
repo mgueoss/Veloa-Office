@@ -1,5 +1,5 @@
 # Somente em runner Windows descartável. Não enviar teclas a outras aplicações.
-param([Parameter(Mandatory)][string]$Executable)
+param([Parameter(Mandatory)][string]$Executable, [switch]$ImageRecovery)
 $ErrorActionPreference = 'Stop'
 $database = Join-Path $env:APPDATA 'com.veloalabs.office.native/office.sqlite'
 if (!$env:GITHUB_ACTIONS -or (Test-Path $database)) { throw 'Requer perfil de CI vazio' }
@@ -85,8 +85,11 @@ function Send-OfficeKeys([string]$Keys) {
     Start-Sleep -Milliseconds 350
 }
 function Select-OfficeBackup([string]$Path) {
-    Send-OfficeKeys '^o'
-    for ($i=0;$i -lt 45;$i++) {
+    Invoke-OfficeControl 'Importar backup'
+    Set-OfficeDialogPath (Resolve-Path $Path).Path
+}
+function Set-OfficeDialogPath([string]$Path) {
+    for ($i=0;$i -lt 75;$i++) {
         $handle = [OfficeWindow]::GetForegroundWindow()
         [uint32]$ownerId = 0
         [void][OfficeWindow]::GetWindowThreadProcessId($handle,[ref]$ownerId)
@@ -97,9 +100,13 @@ function Select-OfficeBackup([string]$Path) {
     $picker = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
     if ($picker.Current.ClassName -ne '#32770') { throw "Diálogo inesperado: $($picker.Current.ClassName)" }
     Start-Sleep -Milliseconds 500
-    [System.Windows.Forms.Clipboard]::SetText((Resolve-Path $Path).Path)
+    [System.Windows.Forms.Clipboard]::SetText($Path)
     if ([OfficeWindow]::GetForegroundWindow() -ne $handle) { throw 'Seletor perdeu o foco' }
-    [System.Windows.Forms.SendKeys]::SendWait('^a^v{ENTER}')
+    foreach ($key in @('^a', '^v', '{ENTER}')) {
+        if ([OfficeWindow]::GetForegroundWindow() -ne $handle) { throw 'Seletor perdeu o foco' }
+        [System.Windows.Forms.SendKeys]::SendWait($key)
+        Start-Sleep -Milliseconds 150
+    }
     Start-Sleep -Seconds 1
 }
 function Test-OfficeProcesses {
@@ -138,13 +145,26 @@ try {
     Send-OfficeKeys 'Persistencia SQLite'
     Send-OfficeKeys '^s'
     Start-Sleep -Seconds 1
+    $checks = @()
+    if ($ImageRecovery) {
+        $pixel = Get-Content 'tests/pixel.json' -Raw | ConvertFrom-Json
+        $png = Join-Path $env:RUNNER_TEMP 'writer-fixture.png'
+        [IO.File]::WriteAllBytes($png, [Convert]::FromBase64String($pixel.encoded))
+        Invoke-OfficeControl 'Imagem'
+        Invoke-OfficeControl 'Arquivo de imagem'
+        Set-OfficeDialogPath $png
+        Invoke-OfficeControl 'Aplicar'
+        [void](Get-OfficeControl 'Salvo neste dispositivo')
+        $checks += '--image'
+    }
     Save-OfficeScreen 'editor'
     Stop-OfficeTest
-    node scripts/check-sqlite.mjs "$database"
+    node scripts/check-sqlite.mjs "$database" @checks
     if ($LASTEXITCODE) { throw 'Revisão ausente após encerramento forçado' }
     Start-OfficeTest
     Invoke-OfficeControl 'Notas de teste'
     [void](Get-OfficeControl 'Título do documento')
+    if ($ImageRecovery) { Save-OfficeScreen 'reaberto-com-imagem' }
     Invoke-OfficeControl 'Voltar'
     Invoke-OfficeControl 'Preferências'
     Invoke-OfficeControl 'Escuro'
@@ -154,6 +174,12 @@ try {
     [void](Get-OfficeControl 'Título do documento')
     Save-OfficeScreen 'editor-escuro'
     Invoke-OfficeControl 'Voltar'
+    Send-OfficeKeys '^o'
+    Set-OfficeDialogPath (Resolve-Path 'tests/externo.docx').Path
+    [void](Get-OfficeControl 'Importar cópia')
+    Save-OfficeScreen 'docx'
+    Invoke-OfficeControl 'Cancelar'
+    Invoke-OfficeControl 'Preferências'
     $invalid = Join-Path $env:RUNNER_TEMP 'invalido.json'
     Set-Content -Path $invalid -Value '{' -Encoding ascii
     Select-OfficeBackup $invalid
@@ -168,6 +194,16 @@ try {
     Invoke-OfficeControl 'Amostra legado'
     [void](Get-OfficeControl 'Título do documento')
     Save-OfficeScreen 'migrado'
+    Invoke-OfficeControl 'Exportar'
+    Save-OfficeScreen 'exportar'
+    Invoke-OfficeControl 'PDF com texto selecionável (.pdf)'
+    $pdf = Join-Path $env:RUNNER_TEMP 'amostra-writer.pdf'
+    Set-OfficeDialogPath $pdf
+    [void](Get-OfficeControl 'Arquivo salvo.')
+    $bytes = [IO.File]::ReadAllBytes($pdf)
+    if ([Text.Encoding]::ASCII.GetString($bytes,0,5) -ne '%PDF-') { throw 'PDF inválido' }
+    Copy-Item $pdf (Join-Path $folder 'amostra-writer.pdf')
+    Write-Output "PDF direto salvo por diálogo, $($bytes.Length) bytes"
     Stop-OfficeTest
     node scripts/check-sqlite.mjs "$database" --migrated
     if ($LASTEXITCODE) { throw 'Falha na migração do Electron' }

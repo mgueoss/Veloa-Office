@@ -1,0 +1,369 @@
+import { inspect } from "./assets";
+import { defaultPage } from "./page";
+import { SaxesParser } from "saxes";
+import type { JSONContent } from "@tiptap/core";
+import { readPackage, safePath } from "./package";
+const word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const rel = "http://schemas.openxmlformats.org/package/2006/relationships";
+const types = "http://schemas.openxmlformats.org/package/2006/content-types";
+const office =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+function valid(condition: unknown): asserts condition {
+  if (!condition) throw Error("Estrutura DOCX não suportada ou insegura.");
+}
+export async function importDocx(file: Blob) {
+  const drawings = new Map<
+    JSONContent,
+    { rid: string; width: number; alt: string }
+  >();
+  const media = new Map<string, Uint8Array<ArrayBuffer>>();
+  const parts = await readPackage(file);
+  const page = { ...defaultPage, numbered: false };
+  const bands = new Map<string, { text: string; fields: string[] }>();
+  const targets = new Map<string, string>();
+  const refs = new Map<string, string>();
+  const warnings = new Map<string, number>();
+  function warn(s: string) {
+    warnings.set(s, (warnings.get(s) ?? 0) + 1);
+  }
+  const content: JSONContent[] = [];
+  let nodes = 0,
+    chars = 0,
+    main = false,
+    entry = false,
+    body = false;
+  for (const [path, bytes] of parts) {
+    if (!/\.(xml|rels)$/i.test(path)) {
+      if (!path.startsWith("docProps/") && !path.startsWith("word/media/"))
+        warn("Imagens omitidas");
+      continue;
+    }
+    const band = /^word\/(header|footer)\d+\.xml$/.test(path)
+      ? { text: "", fields: [] as string[] }
+      : null;
+    if (band) bands.set(path, band);
+    const xml = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    valid(
+      !/<!DOCTYPE|<!ENTITY|macroEnabled|vbaProject|oleObject|activeX/i.test(
+        xml,
+      ),
+    );
+    const parser = new SaxesParser({ xmlns: true }),
+      stack: string[] = [],
+      ids = new Set<string>();
+    let table: JSONContent | undefined,
+      row: JSONContent | undefined,
+      cell: JSONContent | undefined,
+      header = false;
+    const widths: number[] = [];
+    let p: JSONContent | undefined,
+      marks: { type: string; attrs?: { size: number; color: string } }[] = [];
+    parser.on("doctype", () => valid(false));
+    parser.on("processinginstruction", () => valid(false));
+    parser.on("opentag", (tag) => {
+      valid(
+        ++nodes <= 300000 &&
+          stack.length < 64 &&
+          Object.keys(tag.attributes).length <= 128,
+      );
+      const parent = stack.at(-1),
+        name = tag.local;
+      stack.push(tag.uri === word ? name : "?");
+      const attr = (key: string, uri = "") =>
+        Object.values(tag.attributes).find(
+          (a) => a.local === key && a.uri === uri,
+        )?.value ?? "";
+      if (path === "[Content_Types].xml") {
+        valid(
+          tag.uri === types &&
+            (parent
+              ? ["Default", "Override"].includes(name)
+              : name === "Types"),
+        );
+        if (attr("PartName") === "/word/document.xml") {
+          valid(
+            !main &&
+              attr("ContentType") ===
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+          );
+          main = true;
+        }
+      }
+      if (/\.rels$/i.test(path)) {
+        valid(
+          tag.uri === rel &&
+            (parent
+              ? name === "Relationship" && stack.length === 2
+              : name === "Relationships"),
+        );
+        if (parent) {
+          const id = attr("Id"),
+            type = attr("Type");
+          let target = attr("Target"),
+            base =
+              path === "_rels/.rels"
+                ? ""
+                : path.slice(0, path.lastIndexOf("_rels/"));
+          while (target.startsWith("../")) {
+            valid(base);
+            base = base.slice(0, base.slice(0, -1).lastIndexOf("/") + 1);
+            target = target.slice(3);
+          }
+          valid(
+            id &&
+              !ids.has(id) &&
+              ["", "Internal"].includes(attr("TargetMode")) &&
+              safePath(target),
+          );
+          ids.add(id);
+          if (path === "word/_rels/document.xml.rels")
+            targets.set(id, base + target);
+          valid(parts.has(base + target));
+          if (type === office + "officeDocument") {
+            valid(
+              !entry &&
+                path === "_rels/.rels" &&
+                target === "word/document.xml",
+            );
+            entry = true;
+          }
+        }
+      }
+      if (band && tag.uri === word && name === "fldSimple")
+        band.fields.push(attr("instr", word).trim());
+      if (path !== "word/document.xml") return;
+      if (!parent) valid(tag.uri === word && name === "document");
+      if (name === "drawing" && tag.uri === word) {
+        valid(p && !cell && !drawings.has(p));
+        drawings.set(p, { rid: "", width: 0, alt: "" });
+        return;
+      }
+      if (p && stack.includes("drawing")) {
+        const image = drawings.get(p);
+        valid(image);
+        if (name === "anchor") valid(false);
+        if (name === "extent")
+          image.width = Math.round(Number(attr("cx")) / 9525);
+        if (name === "docPr") image.alt = attr("descr");
+        if (name === "blip") {
+          valid(!image.rid);
+          image.rid = attr("embed", office.slice(0, -1));
+        }
+        return;
+      }
+      if (tag.uri !== word) {
+        warn("Elementos externos omitidos");
+        return;
+      }
+      const val = attr("val", word);
+      if (name === "pgSz" && parent === "sectPr") {
+        const w = Number(attr("w", word)),
+          h = Number(attr("h", word));
+        page.landscape = w > h;
+        const short = Math.min(w, h),
+          long = Math.max(w, h);
+        if (Math.abs(short - 12240) < 5 && Math.abs(long - 15840) < 5)
+          page.paper = "LETTER";
+        else if (!(Math.abs(short - 11906) < 5 && Math.abs(long - 16838) < 5))
+          warn("Tamanho de página adaptado");
+      } else if (name === "pgMar" && parent === "sectPr") {
+        for (const k of ["top", "right", "bottom", "left"] as const) {
+          const mm = Math.round((Number(attr(k, word)) * 25.4) / 1440);
+          if (mm >= 15 && mm <= 50) page[k] = mm;
+          else warn("Margens adaptadas");
+        }
+      } else if (name === "headerReference" || name === "footerReference") {
+        refs.set(
+          name === "headerReference" ? "header" : "footer",
+          attr("id", office.slice(0, -1)),
+        );
+      } else if (name === "pageBreakBefore" && p) {
+        p.attrs = {
+          ...p.attrs,
+          breakBefore: !["0", "false", "off"].includes(val),
+        };
+      } else if (name === "body") {
+        valid(!body && parent === "document");
+        body = true;
+      } else if (name === "tbl") {
+        valid(!table && parent === "body");
+        table = { type: "table", content: [] };
+        content.push(table);
+        widths.length = 0;
+      } else if (name === "gridCol" && table) {
+        const width = Math.round(Number(attr("w", word)) / 15);
+        widths.push(width > 0 && width <= 10000 ? width : 0);
+      } else if (name === "tr") {
+        valid(table && !row && parent === "tbl");
+        row = { type: "tableRow", content: [] };
+        table.content!.push(row);
+        header = false;
+      } else if (name === "tblHeader" && row) {
+        header = !["false", "off", "0"].includes(val);
+      } else if (name === "tc") {
+        valid(row && !cell && parent === "tr");
+        const width = widths[row.content!.length];
+        cell = {
+          type: header ? "tableHeader" : "tableCell",
+          attrs: {
+            colspan: 1,
+            rowspan: 1,
+            align: null,
+            colwidth: width ? [width] : null,
+          },
+          content: [],
+        };
+        row.content!.push(cell);
+      } else if (["vMerge", "hMerge", "gridSpan"].includes(name)) {
+        valid(false);
+      } else if (name === "p") {
+        valid((parent === "body" || (parent === "tc" && cell)) && !p);
+        p = { type: "paragraph", content: [] };
+        (cell?.content ?? content).push(p);
+      } else if (name === "pStyle" && p) {
+        if (/^Heading[123]$/.test(val)) {
+          p.type = "heading";
+          p.attrs = { ...p.attrs, level: Number(val.at(-1)) };
+        } else if (val !== "Normal") warn("Estilos substituídos");
+      } else if (
+        name === "jc" &&
+        p &&
+        ["left", "center", "right", "both"].includes(val)
+      ) {
+        p.attrs = { ...p.attrs, textAlign: val === "both" ? "justify" : val };
+      } else if (name === "r") {
+        valid(parent === "p");
+        marks = [];
+      } else if (parent === "rPr" && (name === "sz" || name === "color")) {
+        const size = Number(val) / 2;
+        if (
+          name === "sz"
+            ? !Number.isInteger(size) || size < 6 || size > 96
+            : !/^[a-fA-F0-9]{6}$/.test(val)
+        ) {
+          warn("Estilos adaptados");
+          return;
+        }
+        let style = marks.find((m) => m.type === "typography");
+        if (!style) {
+          style = { type: "typography", attrs: { size: 11, color: "#191c30" } };
+          marks.push(style);
+        }
+        if (name === "sz") style.attrs!.size = size;
+        else style.attrs!.color = "#" + val.toLowerCase();
+      } else if (parent === "rPr" && ["b", "i", "u", "strike"].includes(name)) {
+        const type =
+          name === "strike"
+            ? "strike"
+            : name === "b"
+              ? "bold"
+              : name === "i"
+                ? "italic"
+                : "underline";
+        if (
+          !["none", "false", "off", "0"].includes(val) &&
+          !marks.some((m) => m.type === type)
+        )
+          marks.push({ type });
+      } else if (name === "t") valid(p && parent === "r");
+      else if (name === "br" || name === "cr") {
+        valid(p && parent === "r");
+        if (attr("type", word) === "page")
+          warn("Quebras convertidas em linhas");
+        p.content!.push({ type: "hardBreak" });
+      } else if (name === "tab" && parent === "r" && p)
+        p.content!.push({ type: "text", text: "\t" });
+      else if (
+        [
+          "altChunk",
+          "object",
+
+          "fldChar",
+          "pict",
+          "subDoc",
+          "ins",
+          "del",
+          "hyperlink",
+        ].includes(name)
+      )
+        throw Error(
+          "O DOCX contém imagens, links ou objetos ainda incompatíveis.",
+        );
+      else if (!["document", "pPr", "rPr", "sectPr", "proofErr"].includes(name))
+        warn("Propriedades omitidas ou adaptadas");
+    });
+    const text = (s: string) => {
+      if (
+        band &&
+        stack.at(-1) === "t" &&
+        !band.fields.length &&
+        band.text.length <= 48
+      )
+        band.text += s;
+      if (path !== "word/document.xml" || stack.at(-1) !== "t" || !s) return;
+      chars += s.length;
+      valid(p && chars <= 4000000);
+      p.content!.push({
+        type: "text",
+        text: s,
+        ...(marks.length ? { marks: [...marks] } : {}),
+      });
+    };
+    parser.on("text", text);
+    parser.on("cdata", text);
+    parser.on("closetag", () => {
+      const end = stack.pop();
+      if (end === "p") p = undefined;
+      if (end === "tc") cell = undefined;
+      if (end === "tr") row = undefined;
+      if (end === "tbl") table = undefined;
+    });
+    parser.write(xml).close();
+    if (/^word\/(comments|footnotes|endnotes)/i.test(path))
+      warn("Partes auxiliares omitidas");
+  }
+  valid(main && entry && body && content.length);
+  const resolved = new Map<string, string>();
+  for (const [node, d] of drawings) {
+    valid(
+      !node.content?.length &&
+        d.width >= 1 &&
+        d.width <= 2000 &&
+        d.alt.length <= 512,
+    );
+    const path = targets.get(d.rid);
+    valid(path && path.startsWith("word/media/"));
+    let id = resolved.get(path);
+    if (!id) {
+      const source = parts.get(path);
+      valid(source && source.length <= 8388608);
+      const bytes = new Uint8Array(source);
+      id = (await inspect(bytes)).id;
+      media.set(id, bytes);
+      resolved.set(path, id);
+    }
+    delete node.content;
+    node.type = "image";
+    node.attrs = { assetId: id, width: d.width, alt: d.alt };
+  }
+  for (const k of ["header", "footer"] as const) {
+    const id = refs.get(k);
+    if (!id) continue;
+    const band = bands.get(targets.get(id) ?? "");
+    valid(band);
+    if (band.text.length <= 48) page[k] = band.text;
+    else warn("Texto de cabeçalho ou rodapé omitido");
+    if (k === "footer" && band.fields.join(",") === "PAGE,NUMPAGES")
+      page.numbered = true;
+    else if (band.fields.length) warn("Campos omitidos");
+    warn("Cabeçalho ou rodapé simplificado");
+  }
+  return {
+    media,
+    data: { type: "doc", attrs: { page }, content },
+    warnings: Array.from(
+      warnings,
+      ([label, count]) => label + " (" + count + ")",
+    ),
+  };
+}

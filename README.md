@@ -1,4 +1,8 @@
-# Veloa Office 0.1.1 · Native
+# Veloa Office 0.2.0 · Writer em desenvolvimento
+
+O [checkpoint do Writer](docs/releases/v0.2.0/RELATORIO.md) inclui importação e exportação [DOCX](docs/releases/v0.2.0/COMPATIBILIDADE-DOCX.md), tabelas, edição contínua, prévia paginada e PDF direto no Windows. Leia o [guia de migração](docs/releases/v0.2.0/MIGRACAO.md) antes de abrir uma base anterior.
+
+## Base Native 0.1.1
 
 Editor e central de arquivos da VeloaLabs em português. O desktop usa Tauri 2, WebView2 e SQLite. A edição Web continua com IndexedDB e cache offline. Nenhuma conta é necessária. Cada instalação ou perfil tem sua própria base local.
 
@@ -8,8 +12,8 @@ Editor e central de arquivos da VeloaLabs em português. O desktop usa Tauri 2, 
 
 1. Em [Actions](https://github.com/mgueoss/Veloa-Office/actions/workflows/ci.yml), selecione uma execução bem-sucedida do commit desejado. Entre no GitHub para baixar o artefato Windows, extraia o ZIP e confira o SHA-256 do arquivo com `Get-FileHash .\nome-do-arquivo.exe` e `SHA256SUMS.txt`.
 2. Use o instalador **compacto** se o WebView2 Evergreen já estiver instalado. O instalador **offline** inclui o instalador do runtime. O executável avulso também requer o WebView2. Os binários de teste não têm assinatura Authenticode. O SmartScreen pode alertar sobre editor desconhecido. Mantenha as proteções do Windows.
-3. Para transferir dados, **mantenha a versão anterior e exporte seu backup primeiro**. Siga o [guia de migração e retorno](docs/releases/v0.1.1/MIGRACAO.md). A restauração substitui toda a base local.
-4. No editor, Ctrl+S solicita gravação imediata, Ctrl+K abre a pesquisa, Ctrl+N cria outro documento, Ctrl+O importa um backup e Ctrl+P imprime. Para compilar localmente, consulte o [guia de desenvolvimento](docs/DESENVOLVIMENTO.md).
+3. Para transferir dados, **mantenha a versão anterior e exporte seu backup primeiro**. Siga o [guia de migração e retorno](docs/releases/v0.2.0/MIGRACAO.md). A restauração substitui toda a base local.
+4. No editor, Ctrl+S solicita gravação imediata, Ctrl+K abre a pesquisa, Ctrl+N cria outro documento, Ctrl+O abre um DOCX e Ctrl+P abre a prévia para impressão. Para restaurar o JSON, use Preferências → Importar backup. Para compilar localmente, consulte o [guia de desenvolvimento](docs/DESENVOLVIMENTO.md).
 
 ## Web
 

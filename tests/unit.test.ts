@@ -150,3 +150,110 @@ it("debounce, fila serial e nova tentativa", async () => {
     vi.useRealTimers();
   }
 });
+it("Writer converte v1 na edição, valida página e restaura v2", async () => {
+  const source = validate(fixture);
+  await replace(source);
+  const id = source.data.nodes[0].id,
+    s = await openDoc(id);
+  const page = {
+    ...(await import("../src/writer/page")).defaultPage,
+    header: "Educação",
+    landscape: true,
+  };
+  const data = { ...s.content.data, attrs: { page } };
+  await save(s, s.name, data);
+  const copy = validate(await snapshot());
+  expect(copy.version).toBe(2);
+  expect(copy.data.contents[0].schemaVersion).toBe(2);
+  await replace(copy);
+  expect((await openDoc(id)).content.data).toEqual(data);
+  copy.data.contents[0].data.attrs!.page.top = 0;
+  expect(() => validate(copy)).toThrow();
+});
+it("Dexie v1 reverte migração inválida e reabre a base íntegra em v2", async () => {
+  const { default: Dexie } = await import("dexie");
+  await db.delete();
+  const old = new Dexie("VeloaOffice");
+  old.version(1).stores({
+    nodes: "id,parentId,kind,updatedAt,lastOpenedAt,trashedAt",
+    contents: "nodeId",
+    settings: "",
+    meta: "",
+  });
+  const saved = fixture.data.contents[0];
+  await old.table("nodes").bulkAdd(fixture.data.nodes);
+  await old.table("contents").put({ ...saved, schemaVersion: 55 });
+  await old.table("meta").put("1", "schema");
+  old.close();
+  await expect(db.open()).rejects.toThrow();
+  await old.open();
+  expect(await old.table("meta").get("schema")).toBe("1");
+  expect((await old.table("contents").get(saved.nodeId)).schemaVersion).toBe(
+    55,
+  );
+  await old.table("contents").put(saved);
+  old.close();
+  await db.open();
+  expect(await db.meta.get("schema")).toBe("3");
+  db.close();
+  await db.open();
+  expect((await openDoc(saved.nodeId)).content).toEqual(saved);
+});
+it("anexos sobrevivem a duplicação, lixeira e undo sem duplicar bytes", async () => {
+  const { default: a } = await import("./pixel.json");
+  const { Editor } = await import("@tiptap/core");
+  const { extensions } = await import("../src/schema");
+  const image = {
+    type: "image",
+    attrs: { assetId: a.id, width: 40, alt: "Teste" },
+  };
+  const data = { type: "doc", content: [image, { type: "paragraph" }] };
+  await expect(create("doc", null, "Ausente", data)).rejects.toThrow();
+  await db.assets.put(
+    Uint8Array.from(atob(a.encoded), (c) => c.charCodeAt(0)),
+    a.id,
+  );
+  const id = await create("doc", null, "Teste", data);
+  const row = async () => (await db.nodes.get(id))!;
+  await change(await row(), "duplicate");
+  await change(await row(), "trash");
+  const copy = validate(await snapshot());
+  expect(copy.version).toBe(3);
+  expect(copy.data.assets).toEqual([a]);
+  expect(
+    copy.data.contents.filter((c) => c.data.content?.[0].type === "image"),
+  ).toHaveLength(2);
+  await change(await row(), "restore");
+  const e = new Editor({
+    extensions,
+    content: (await openDoc(id)).content.data,
+    element: document.createElement("div"),
+  });
+  e.commands.setNodeSelection(0);
+  e.commands.deleteSelection();
+  expect(e.getJSON().content?.[0].type).toBe("paragraph");
+  e.commands.undo();
+  expect(e.getJSON().content?.[0]).toEqual(image);
+  e.commands.redo();
+  expect(e.getJSON().content?.[0].type).toBe("paragraph");
+  e.commands.undo();
+  const original = await openDoc(id);
+  const autosave = new Autosave(
+    async () => {
+      await save(original, original.name, e.getJSON());
+    },
+    () => {},
+  );
+  autosave.changed();
+  expect(await autosave.flush()).toBe(true);
+  db.close();
+  await db.open();
+  const reopened = (await openDoc(id)).content;
+  expect(reopened.revision).toBe(original.content.revision + 1);
+  expect(reopened.data.content?.[0]).toEqual(image);
+  const before = (await snapshot()).data;
+  copy.data.assets = [];
+  await expect(replace(copy)).rejects.toThrow();
+  expect((await snapshot()).data).toEqual(before);
+  e.destroy();
+});
