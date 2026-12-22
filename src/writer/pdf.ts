@@ -9,6 +9,34 @@ import type { Content, Alignment } from "pdfmake/interfaces";
 pdf.addVirtualFileSystem(fonts);
 pdf.setUrlAccessPolicy(() => false);
 
+let serif: Promise<void> | undefined;
+async function registerSerif() {
+  const variants = {
+    normal: "LiberationSerif-Regular.ttf",
+    bold: "LiberationSerif-Bold.ttf",
+    italics: "LiberationSerif-Italic.ttf",
+    bolditalics: "LiberationSerif-BoldItalic.ttf",
+  };
+  const files = await Promise.all(
+    Object.values(variants).map(async (file) => {
+      const response = await fetch("./fonts/" + file);
+      if (!response.ok) throw Error("Fonte local indisponível.");
+      return [
+        file,
+        encode(new Uint8Array(await response.arrayBuffer())),
+      ] as const;
+    }),
+  );
+  pdf.addVirtualFileSystem(Object.fromEntries(files));
+  pdf.addFonts({ "Liberation Serif": variants });
+}
+function usesSerif(n: JSONContent): boolean {
+  return (
+    !!n.marks?.some(
+      (m) => m.type === "typography" && m.attrs?.family === "Liberation Serif",
+    ) || !!n.content?.some(usesSerif)
+  );
+}
 function widths(row: JSONContent) {
   const values = (row.content ?? []).map((c) =>
     Number(c.attrs?.colwidth?.[0] ?? 120),
@@ -40,6 +68,7 @@ function block(node: JSONContent): Content {
       };
     case "paragraph":
     case "heading": {
+      const spacing = node.attrs?.spacing;
       const level = Number(node.attrs?.level ?? 0);
       return {
         text: children.length
@@ -49,12 +78,23 @@ function block(node: JSONContent): Content {
               )?.attrs;
               const marks = new Set(run.marks?.map((mark) => mark.type));
               return {
-                ...(style ? { fontSize: style.size, color: style.color } : {}),
+                ...(style
+                  ? {
+                      fontSize: style.size,
+                      color: style.color,
+                      font: style.family ?? "Roboto",
+                      background: style.highlight ?? undefined,
+                    }
+                  : {}),
+                link: run.marks?.find((m) => m.type === "writerLink")?.attrs
+                  ?.href,
                 text: run.type === "hardBreak" ? "\n" : (run.text ?? ""),
                 bold: level > 0 || marks.has("bold"),
                 italics: marks.has("italic"),
                 decoration: [
-                  ...(marks.has("underline") ? ["underline" as const] : []),
+                  ...(marks.has("underline") || marks.has("writerLink")
+                    ? ["underline" as const]
+                    : []),
                   ...(marks.has("strike") ? ["lineThrough" as const] : []),
                 ],
               };
@@ -63,7 +103,12 @@ function block(node: JSONContent): Content {
         pageBreak: node.attrs?.breakBefore ? "before" : undefined,
         alignment: (node.attrs?.textAlign ?? "left") as Alignment,
         fontSize: [11, 22, 17, 14][level],
-        margin: [0, 0, 0, 7],
+        ...(spacing
+          ? { lineHeight: spacing.line / 100, lineHeightMode: "css" as const }
+          : {}),
+        margin: spacing
+          ? [spacing.indent, spacing.before, 0, spacing.after]
+          : [0, 0, 0, 7],
       };
     }
     default:
@@ -76,6 +121,13 @@ async function compose(
   paper?: "A4" | "LETTER",
   landscape?: boolean,
 ) {
+  if (usesSerif(doc)) {
+    serif ??= registerSerif().catch((e) => {
+      serif = undefined;
+      throw e;
+    });
+    await serif;
+  }
   const p = getPage(doc.attrs?.page);
   const media = await resolveImages(doc);
   const [short, long] = p.paper === "A4" ? [210, 297] : [215.9, 279.4];
@@ -136,6 +188,12 @@ type Inline = {
   text: string;
   width: number;
   fontSize: number;
+  family?: string;
+  font: { name: string; ascender: number };
+  background?: string;
+  naturalHeight?: number;
+  baseline?: number;
+  justifyShift?: number;
   color?: string;
   bold?: boolean;
   italics?: boolean;
@@ -158,6 +216,7 @@ type Item =
       item: {
         x: number;
         y: number;
+        getHeight: () => number;
         getAscenderHeight: () => number;
         inlines: Inline[];
       };
@@ -181,7 +240,7 @@ export type Sheet = {
   pageSize: { width: number; height: number };
   items: Item[];
 };
-let faces: Promise<unknown> | undefined;
+
 export async function paginate(doc: JSONContent) {
   const { output, images } = await compose(doc);
   const stream = (await output.getStream()) as unknown as {
@@ -205,22 +264,24 @@ export async function paginate(doc: JSONContent) {
         if (!src) throw Error("Imagem ausente");
         entry.item.src = src;
       }
-  faces ??= Promise.all(
-    Object.entries(fonts)
-      .filter(([key]) => key.endsWith(".ttf"))
-      .map(async ([key, data]) => {
-        if (typeof data !== "string") throw Error("Fonte incompatível");
-        const face = new FontFace(
-          "WriterRoboto",
-          Uint8Array.from(atob(data), (c) => c.charCodeAt(0)),
-          {
-            weight: key.includes("Medium") ? "700" : "400",
-            style: key.includes("Italic") ? "italic" : "normal",
-          },
-        );
-        document.fonts.add(await face.load());
-      }),
-  );
-  await faces;
+  const faces = new Set<string>();
+  for (const page of pages)
+    for (const item of page.items)
+      if (item.type === "line")
+        for (const t of item.item.inlines) {
+          t.family = faceName(t);
+          faces.add(
+            (t.italics ? "italic " : "") +
+              (t.bold ? "700 " : "400 ") +
+              "12pt " +
+              t.family,
+          );
+        }
+  await Promise.all(Array.from(faces, (f) => document.fonts.load(f)));
   return pages;
+}
+function faceName(t: Inline) {
+  return t.font.name.startsWith("LiberationSerif")
+    ? "Liberation Serif"
+    : "WriterRoboto";
 }

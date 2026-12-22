@@ -1,0 +1,32 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "attrs": {
+        "spacing": { "line": 150, "before": 6, "after": 12, "indent": 24 }
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "Ação editorial",
+          "marks": [
+            {
+              "type": "typography",
+              "attrs": {
+                "size": 18,
+                "family": "Liberation Serif",
+                "color": "#191c30",
+                "highlight": "#fff2a8"
+              }
+            },
+            {
+              "type": "writerLink",
+              "attrs": { "href": "https://example.org/guia" }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

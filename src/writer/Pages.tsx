@@ -146,12 +146,32 @@ function Paper({ sheet }: { sheet: Sheet }) {
         const line = entry.item;
         return (
           <g key={index}>
+            {line.inlines.map(
+              (t, i) =>
+                t.background && (
+                  <rect
+                    key={i}
+                    x={line.x + t.x - (t.justifyShift ?? 0)}
+                    y={
+                      t.baseline === undefined
+                        ? line.y
+                        : line.y +
+                          line.getAscenderHeight() -
+                          (t.font.ascender * t.fontSize) / 1000
+                    }
+                    width={t.width + (t.justifyShift ?? 0)}
+                    height={t.naturalHeight ?? line.getHeight()}
+                    fill={t.background}
+                  />
+                ),
+            )}
             {line.inlines.map((t, i) => (
               <text
                 key={i}
                 x={line.x + t.x}
                 y={line.y + line.getAscenderHeight()}
                 fill={t.color}
+                fontFamily={t.family}
                 fontSize={t.fontSize}
                 fontWeight={t.bold ? 700 : 400}
                 fontStyle={t.italics ? "italic" : "normal"}

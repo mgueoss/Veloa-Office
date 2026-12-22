@@ -507,6 +507,10 @@ export default function Writer({
                 Imprimir ou salvar como PDF
               </button>
             </fieldset>
+            <p>
+              O DOCX não preserva fonte, destaque, espaçamento, recuo nem
+              destinos de links. O backup mantém esses dados.
+            </p>
             <p role="status">{exportMessage}</p>
           </Modal>
         )}

@@ -456,3 +456,44 @@ fn large_asset_backup() {
     let digest = restore(&mut fresh, &backup, &dir.path().join("safe")).unwrap();
     verify(&fresh, &digest).unwrap()
 }
+
+#[test]
+fn writer_format_reopen() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("base");
+    let mut db = open(&path).unwrap();
+    let data: Value = serde_json::from_slice(include_bytes!("../../tests/format.json")).unwrap();
+    let request = json!({"op":"create","kind":"doc","name":"Formato","parent":null,"data":data});
+    let id = call(&mut db, request.clone()).unwrap();
+    drop(db);
+    let mut db = open(&path).unwrap();
+    assert_eq!(
+        call(&mut db, json!({"op":"open","id":id})).unwrap()["content"]["data"],
+        data
+    );
+    let copy = snapshot(&db).unwrap();
+    let mut fresh = open(&dir.path().join("nova")).unwrap();
+    restore(&mut fresh, &copy, &dir.path().join("safe")).unwrap();
+    assert_eq!(snapshot(&fresh).unwrap()["data"], copy["data"]);
+    for bad in [
+        "javascript:alert(1)",
+        "file:///tmp",
+        "https://a@b.org",
+        "https://x.org\n",
+        "mailto:x@y.org?body=x",
+    ] {
+        let mut v = request.clone();
+        v["data"]["content"][0]["content"][0]["marks"][1]["attrs"]["href"] = json!(bad);
+        assert_eq!(call(&mut db, v), Err(Error::Validation));
+    }
+    for (key, val) in [("indent", 121), ("line", 99), ("before", -1), ("after", 73)] {
+        let mut v = request.clone();
+        v["data"]["content"][0]["attrs"]["spacing"][key] = json!(val);
+        assert_eq!(call(&mut db, v), Err(Error::Validation));
+    }
+    for key in ["family", "highlight"] {
+        let mut v = request.clone();
+        v["data"]["content"][0]["content"][0]["marks"][0]["attrs"][key] = json!("url(x)");
+        assert_eq!(call(&mut db, v), Err(Error::Validation));
+    }
+}

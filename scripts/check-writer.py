@@ -25,3 +25,9 @@ for name, size in [("A4", "595.28 x 841.89"), ("LETTER", "792 x 612")]:
     for index, page in enumerate(pages, 1):
         assert f"{index}/{len(pages)}" in page.replace(" ", "")
     print(name, size, len(pages), "páginas, texto e numeração OK")
+
+formatted = folder / "formato.pdf"
+assert "Ação editorial" in subprocess.check_output(["pdftotext", formatted, "-"]).decode()
+assert "LiberationSerif" in subprocess.check_output(["pdffonts", formatted]).decode()
+assert "https://example.org/guia" in subprocess.check_output(["pdfinfo", "-url", formatted]).decode()
+print("Formatação, link e texto selecionável OK")

@@ -18,3 +18,8 @@ Os testes writer_upgrade_copy_and_rollback, table_contract_survives_backup e tes
 
 ### R3 A
 Nenhuma migração, permissão ou coleta nova. O teto inclusivo de 67.108.864 bytes vale para o arquivo e para o JSON compacto UTF-8 completo, incluindo nomes, metadados, escapes e base64. A validação Rust conta bytes com o serializador usado na saída. Web valida um único Blob para download, recusa UTF-8 inválido e exige base64 canônico. A restauração SQLite valida antes de substituir, grava a cópia de segurança e reverte a transação se uma inserção falhar. A revisão confirmada após reabrir é a garantia testada. Alterações ainda em “Salvando…” podem ser perdidas.
+
+### R3 B
+O esquema de dados físicos continua v3. `typography` passa a aceitar `family` e `highlight` opcionais, `writerLink` guarda o destino validado e `spacing` é opcional em parágrafos e títulos. Documentos anteriores permanecem legíveis. O estilo antigo de tamanho e cor sem família usa Roboto. Sem marca de fonte, o editor mantém Inter e o PDF usa Roboto. Liberation Serif (SIL OFL 1.1, licença em public/fonts) é incorporada ao pacote e registrada sob demanda no PDF. O navegador mantém as fontes no cache offline. As fontes de sistema genéricas sans-serif e serif são os últimos recursos visuais do editor.
+
+Não abrir a base já editada em uma versão antiga. Os validadores anteriores recusam atributos novos. Para voltar, preserve o perfil atual e restaure uma cópia anterior à atualização na versão correspondente. O teste writer_format_reopen confirma o ciclo de gravação, reabertura e restauração SQLite. O backup do Writer conserva os estilos novos. DOCX não representa esses campos nesta etapa.

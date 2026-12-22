@@ -78,3 +78,44 @@ it("divide uma célula longa em tabela de larguras distintas", async () => {
     await renderPdf({ type: "doc", content: [table] }),
   );
 }, 30000);
+
+it("valida a formatação e incorpora a fonte local no PDF", async () => {
+  const { default: doc } = await import("./format.json");
+  const { checkDoc } = await import("../src/schema");
+  const { safeLink } = await import("../src/writer/format");
+  const { readFile } = await import("node:fs/promises");
+  const { vi } = await import("vitest");
+  checkDoc(doc);
+  for (const href of [
+    "http://example.org",
+    "https://example.org/a?b=2",
+    "mailto:nome@example.org",
+  ])
+    expect(safeLink(href)).toBe(true);
+  for (const href of [
+    "javascript:alert(1)",
+    "file:///tmp",
+    "https://a@b.org",
+    "https://x.org\n",
+    "mailto:x@y.org?body=x",
+  ]) {
+    const bad = structuredClone(doc);
+    bad.content[0].content[0].marks[1].attrs.href = href;
+    expect(() => checkDoc(bad)).toThrow();
+  }
+  const bad = structuredClone(doc);
+  bad.content[0].attrs.spacing.indent = 121;
+  expect(() => checkDoc(bad)).toThrow();
+  vi.stubGlobal("fetch", async (path: string) => {
+    expect(path).toMatch(/^\.\/fonts\/LiberationSerif-[A-Za-z]+\.ttf$/);
+    return new Response(new Uint8Array(await readFile("public/" + path)));
+  });
+  try {
+    const pdf = await record("formato.pdf", await renderPdf(doc));
+    const raw = new TextDecoder("latin1").decode(pdf);
+    expect(raw).toContain("LiberationSerif");
+    expect(raw).toContain("https://example.org/guia");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

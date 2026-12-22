@@ -31,7 +31,7 @@ export default defineConfig(({ mode }) => ({
           icons: [{ src: "veloa.svg", sizes: "any", type: "image/svg+xml" }],
         },
         workbox: {
-          globPatterns: ["**/*.{html,css,js,svg,woff2,webmanifest}"],
+          globPatterns: ["**/*.{html,css,js,svg,ttf,woff2,webmanifest}"],
           clientsClaim: true,
         },
       }),

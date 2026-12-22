@@ -90,6 +90,46 @@ pub fn ancestors<'a>(tree: &'a Tree, n: &V) -> Result<Vec<&'a V>> {
 pub fn visible(tree: &Tree, n: &V) -> Result<bool> {
     Ok(n["trashedAt"].is_null() && ancestors(tree, n)?.iter().all(|p| p["trashedAt"].is_null()))
 }
+fn safe_link(s: &str) -> bool {
+    if s.len() > 2048 || !s.bytes().all(|c| c.is_ascii_graphic()) {
+        return false;
+    }
+    let host = if let Some(mail) = s.strip_prefix("mailto:") {
+        let Some((user, h)) = mail.split_once('@') else {
+            return false;
+        };
+        if user.is_empty()
+            || !user
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._+-".contains(&c))
+        {
+            return false;
+        }
+        h
+    } else if let Some(web) = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+    {
+        let at = web.find(['/', '?', '#']).unwrap_or(web.len());
+        if !web[at..]
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._~:/?#@!$&'()*+,;=%-".contains(&c))
+        {
+            return false;
+        }
+        &web[..at]
+    } else {
+        return false;
+    };
+    host.rsplit_once('.')
+        .is_some_and(|(_, tld)| tld.len() >= 2 && tld.bytes().all(|c| c.is_ascii_alphabetic()))
+        && host.split('.').all(|part| {
+            (1..=63).contains(&part.len())
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+}
 fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
     *count += 1;
     require(depth <= 48 && *count <= 100000)?;
@@ -104,10 +144,29 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
         require(matches!(tag, "text" | "hardBreak"))?;
         let mut seen = HashSet::new();
         for m in marks.as_array().ok_or(Error::Validation)? {
+            if m["type"] == "writerLink" {
+                fields(m, &["type", "attrs"])?;
+                fields(&m["attrs"], &["href"])?;
+                require(seen.insert("writerLink") && safe_link(string(&m["attrs"], "href")?))?;
+                continue;
+            }
             if m["type"] == "typography" {
                 fields(m, &["type", "attrs"])?;
                 let a = &m["attrs"];
-                fields(a, &["size", "color"])?;
+                require(a.as_object().is_some_and(|map| {
+                    map.keys()
+                        .all(|k| matches!(k.as_str(), "size" | "color" | "family" | "highlight"))
+                }))?;
+                if let Some(f) = a.get("family") {
+                    require(matches!(f.as_str(), Some("Roboto" | "Liberation Serif")))?;
+                }
+                require(
+                    a["highlight"].is_null()
+                        || matches!(
+                            a["highlight"].as_str(),
+                            Some("#fff2a8" | "#c0f4d8" | "#cde5ff" | "#ffd4df")
+                        ),
+                )?;
                 let c = string(a, "color")?;
                 require(
                     seen.insert("typography")
@@ -198,6 +257,18 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
                                     && !line.chars().any(char::is_control),
                             )?;
                         }
+                    }
+                    true
+                }
+                ("heading" | "paragraph", "spacing") => {
+                    if !value.is_null() {
+                        fields(value, &["line", "before", "after", "indent"])?;
+                        require(
+                            matches!(value["line"].as_u64(), Some(100..=300))
+                                && matches!(value["before"].as_u64(), Some(0..=72))
+                                && matches!(value["after"].as_u64(), Some(0..=72))
+                                && matches!(value["indent"].as_u64(), Some(0..=120)),
+                        )?;
                     }
                     true
                 }

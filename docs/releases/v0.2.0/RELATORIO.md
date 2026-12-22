@@ -1,19 +1,23 @@
-# Writer 0.2.0 · checkpoint de desenvolvimento
+# Writer 0.2.0 · R3 A e B
 
-[PR #2](https://github.com/mgueoss/Veloa-Office/pull/2) · continuação r2 de b06e264 na branch feature/writer-0.2.0. Código ce56130. O PR registra a execução e os hashes gerados depois do envio. Base anterior validada na [CI](https://github.com/mgueoss/Veloa-Office/actions/runs/50557177177).
+[PR #2](https://github.com/mgueoss/Veloa-Office/pull/2) · feature/writer-0.2.0. Partida c5080ae, checkpoint A abd1495, checkpoint B identificado por `git log -1 --format=%H --grep="^Writer R3 B"`. O DevKit R3 foi preservado sem editar os arquivos originais. O escopo autorizado abrange apenas A e B.
 
-Linux · pnpm lint, typecheck, test (17), build, build:native, cargo clippy e cargo test --locked (12). Playwright passou nos 22 testes em um minuto. Resultados Windows no PR. pnpm audit --prod sem alertas. cargo audit aponta falta de manutenção em zbus_names, zvariant e zvariant_derive. A versão continua em desenvolvimento.
+**Aceite local** · 17 PASS e 15 BLOCKED. W20 e W04 passaram com as evidências novas. W11 foi confirmado novamente. W22 e W24 continuam bloqueados. W30 e W31 passaram no runner da [R2](https://github.com/mgueoss/Veloa-Office/actions/runs/50627334357), sem atribuir esse resultado aos novos commits.
 
-[Evidências](EVIDENCIAS.md) · [Dados](MIGRACAO.md) · [Medições](BENCHMARKS.md) · [DOCX](COMPATIBILIDADE-DOCX.md)
+**Bloco A** · Validação do tamanho do JSON completo por contagem de bytes Rust e reutilização do Blob de saída Web. Testes de restauração com falha antes e durante a transação, conflito de revisão, rascunho, histórico e imagens. Sem alterações de permissão, migração ou coleta de anexos.
 
-R3 A · base c5080ae. Dados e recuperação testados no Linux. Próxima etapa autorizada B, formatação e persistência.
+**Bloco B** · O botão de tipografia reúne fontes offline, cor, tamanho, destaque, recuo, espaçamento e link. TS e Rust validam os mesmos campos. A prévia desenha o destaque e usa a família do plano PDF. O diálogo de exportação informa as perdas do formato DOCX. O cache offline passou de 17 para 25 entradas, de 3.483,33 para 5.597,27 KiB, pelas oito variantes de fonte. Vite ainda alerta sobre chunks maiores que 500 kB e anotações de dependência. Não foram definidos novos limites de desempenho.
+
+[Evidências e comandos](EVIDENCIAS.md) · [Migração e fontes](MIGRACAO.md) · [Medições anteriores](BENCHMARKS.md) · [DOCX](COMPATIBILIDADE-DOCX.md)
+
+**Próximo passo** · Executar o cenário de imagem com interrupção forçada no Windows instalado, em perfil descartável, e conferir a revisão e os bytes após reabertura. Não iniciar C, D ou E sem nova autorização.
 
 | Critério | Estado | Escopo |
 |---|---|---|
 | W01 | PASS | Base/repositório/branch preservados; migração incremental |
 | W02 | PASS | CRUD Home, favoritos, pastas/lixeira, tema e offline regredidos |
 | W03 | PASS | Edição/formatação básica antiga e undo/redo continuam |
-| W04 | BLOCKED | Formatação avançada e estilos persistem após fechar/reabrir · Tachado, tamanho e cor disponíveis. Faltam famílias, destaque, espaçamentos, recuos e links. |
+| W04 | PASS | Persistência de estilos, espaçamentos e link após reabertura no Chromium offline e no SQLite. tests/format.spec.ts, writer_format_reopen e formato-r3.pdf. |
 | W05 | BLOCKED | A4/Carta, retrato/paisagem e margens físicas corretas · Poppler A4 e Carta. Margens escolares e orientação persistidas em tests/import.spec.ts. Falta aferir todas as bordas. |
 | W06 | PASS | Prévia multipágina real; quebra natural em parágrafo longo · tests/import.spec.ts e carta.pdf confirmam 2 mil palavras, 4 páginas. |
 | W07 | BLOCKED | Quebra manual e lista/título respeitados sem perda de texto · Quebra antes do parágrafo em tests/docx.test.ts. Falta verificar listas e títulos juntos. |
@@ -33,12 +37,12 @@ R3 A · base c5080ae. Dados e recuperação testados no Linux. Próxima etapa au
 | W21 | PASS | Migração SQLite/Dexie com rollback e reabertura · Falha induzida e reabertura em tests/unit.test.ts e writer_upgrade_copy_and_rollback. |
 | W22 | BLOCKED | Rascunho e revisão SQLite, undo/redo, flush Dexie e reabertura com imagem passaram. Falta executar -ImageRecovery no Windows instalado. |
 | W23 | PASS | Disco cheio/erro/concorrência não perde revisão confirmada |
-| W24 | BLOCKED | IPC/CSP/filesystem restritos, ZIP/XML/clipboard/imagem validados |
+| W24 | BLOCKED | Validação de imagens e links coberta parcialmente. Revisão integral de IPC, filesystem, CSP, ZIP/XML e clipboard pendente. |
 | W25 | BLOCKED | Pesquisa/substituição e undo (P1) |
 | W26 | BLOCKED | Navegação títulos, zoom, contadores, modelos (P1) |
 | W27 | PASS | Edição paginada direta com seleção, IME e undo; se ausente, modo contínuo e prévia claramente distintos (P1) · Edição contínua e prévia separadas, zoom 50–200%. Edição diretamente na página adiada. |
 | W28 | BLOCKED | Acessibilidade, tema, DPI, foco, teclado e screenshots reais · Regressão de 360 a 1920 px. Falta matriz DPI. |
 | W29 | BLOCKED | Benchmarks comparáveis e metas/limites documentados |
-| W30 | BLOCKED | CI Web/SQLite/Windows e smoke; falha herdada investigada, sem afrouxar · Quatro jobs preservados. Resultado final anexado no PR após execução. |
-| W31 | BLOCKED | Exe e instaladores compact/offline com hashes, teste Windows e limites · Artefatos, hashes e instalação registrados no PR por execução. VM limpa ainda pendente. |
+| W30 | BLOCKED | Quatro jobs preservados. CI R3 ainda não executada. |
+| W31 | BLOCKED | Não foram gerados instaladores R3 nesta sessão. Requer runner Windows e validação em VM limpa. |
 | W32 | BLOCKED | PR revisável, lockfiles, documentação, migração, relatório, sem segredos/release não autorizada |

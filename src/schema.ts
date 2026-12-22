@@ -1,3 +1,4 @@
+import { families, highlights, safeLink, spacing } from "./writer/format";
 import { TableKit } from "@tiptap/extension-table";
 import { pageSchema } from "./writer/page";
 import {
@@ -11,6 +12,8 @@ import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
 import { z } from "zod";
 const typography = z.strictObject({
+  family: z.enum(families).optional(),
+  highlight: z.enum(highlights).nullable().optional(),
   size: z.int().min(6).max(96),
   color: z.string().regex(/^#[a-f0-9]{6}$/),
 });
@@ -18,15 +21,44 @@ export const extensions = [
   Mark.create({
     name: "typography",
     addAttributes() {
-      return { size: { default: 11 }, color: { default: "#191c30" } };
+      return {
+        family: { default: "Roboto" },
+        highlight: { default: null },
+        size: { default: 11 },
+        color: { default: "#191c30" },
+      };
     },
     renderHTML({ mark }) {
       const a = typography.parse(mark.attrs);
       return [
         "span",
-        { style: "font-size:" + a.size + "pt;color:" + a.color },
+        {
+          style:
+            "font-size:" +
+            a.size +
+            "pt;color:" +
+            a.color +
+            ";font-family:" +
+            (a.family === "Liberation Serif"
+              ? "'Liberation Serif',serif"
+              : "WriterRoboto,sans-serif") +
+            (a.highlight ? ";background-color:" + a.highlight : ""),
+        },
         0,
       ];
+    },
+  }),
+  Mark.create({
+    name: "writerLink",
+    inclusive: false,
+    addAttributes() {
+      return { href: { default: null } };
+    },
+    renderHTML({ mark }) {
+      const href = mark.attrs.href;
+      if (typeof href !== "string" || !safeLink(href))
+        throw Error("Link inválido.");
+      return ["span", { class: "writer-link", title: href }, 0];
     },
   }),
   Node.create({
@@ -79,6 +111,19 @@ export const extensions = [
         {
           types: ["paragraph", "heading"],
           attributes: {
+            spacing: {
+              default: null,
+              parseHTML: () => null,
+              renderHTML: (a) => {
+                if (!a.spacing) return {};
+                const { line, before, after, indent } = spacing.parse(
+                  a.spacing,
+                );
+                return {
+                  style: `line-height:${line / 100};margin-top:${before}pt;margin-bottom:${after}pt;margin-left:${indent}pt`,
+                };
+              },
+            },
             breakBefore: {
               default: false,
               parseHTML: () => false,
@@ -109,6 +154,7 @@ export const extensions = [
 ];
 const schema = getSchema(extensions);
 const attrs = z.strictObject({
+  spacing: spacing.nullable().optional(),
   breakBefore: z.boolean().optional(),
   textAlign: z
     .enum(["left", "right", "center", "justify"])
@@ -146,13 +192,17 @@ const node = z.strictObject({
   marks: z
     .array(
       z.union([
+        z.strictObject({
+          type: z.literal("writerLink"),
+          attrs: z.strictObject({ href: z.string().refine(safeLink) }),
+        }),
         z.strictObject({ type: z.literal("typography"), attrs: typography }),
         z.strictObject({
           type: z.enum(["bold", "italic", "underline", "strike"]),
         }),
       ]),
     )
-    .max(5)
+    .max(6)
     .optional(),
   content: z.array(z.unknown()).optional(),
 });
