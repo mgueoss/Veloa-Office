@@ -67,7 +67,10 @@ export async function inspect(
   return { id, width, height, mime };
 }
 export async function unpack(a: { id: string; encoded: string }) {
-  const bytes = Uint8Array.from(atob(a.encoded), (c) => c.charCodeAt(0));
+  const raw = atob(a.encoded);
+  if (btoa(raw) !== a.encoded) throw Error("Base64 inválido.");
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   await inspect(bytes, a.id);
   return bytes;
 }

@@ -59,12 +59,15 @@ export function validate(raw: unknown) {
   if (needed.size) throw Error("Imagem ausente.");
   return b;
 }
-export async function checked(raw: unknown) {
+export async function serializeBackup(raw: unknown) {
   const b = validate(raw);
-  if (new Blob([JSON.stringify(b)]).size > limit)
-    throw Error("Backup acima de 64 MiB.");
+  const blob = new Blob([JSON.stringify(b)], { type: "application/json" });
+  if (blob.size > limit) throw Error("Backup acima de 64 MiB.");
   for (const a of b.data.assets ?? []) await unpack(a);
-  return b;
+  return { backup: b, blob };
+}
+export async function checked(raw: unknown) {
+  return (await serializeBackup(raw)).backup;
 }
 export function snapshot(): Promise<Backup> {
   return db.transaction("r", db.tables, async () => {

@@ -234,5 +234,26 @@ it("anexos sobrevivem a duplicação, lixeira e undo sem duplicar bytes", async 
   expect(e.getJSON().content?.[0].type).toBe("paragraph");
   e.commands.undo();
   expect(e.getJSON().content?.[0]).toEqual(image);
+  e.commands.redo();
+  expect(e.getJSON().content?.[0].type).toBe("paragraph");
+  e.commands.undo();
+  const original = await openDoc(id);
+  const autosave = new Autosave(
+    async () => {
+      await save(original, original.name, e.getJSON());
+    },
+    () => {},
+  );
+  autosave.changed();
+  expect(await autosave.flush()).toBe(true);
+  db.close();
+  await db.open();
+  const reopened = (await openDoc(id)).content;
+  expect(reopened.revision).toBe(original.content.revision + 1);
+  expect(reopened.data.content?.[0]).toEqual(image);
+  const before = (await snapshot()).data;
+  copy.data.assets = [];
+  await expect(replace(copy)).rejects.toThrow();
+  expect((await snapshot()).data).toEqual(before);
   e.destroy();
 });

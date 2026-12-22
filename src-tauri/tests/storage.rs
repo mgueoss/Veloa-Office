@@ -343,17 +343,83 @@ fn assets_roundtrip() {
         call(&mut db, json!({"op":"open","id":id})).unwrap()["draft"]["data"],
         data
     );
-    call(&mut db, json!({"op":"discard","id":id})).unwrap();
+    let mut revised = data.clone();
+    revised["content"][0]["attrs"]["alt"] = json!("Revisão");
+    let save = json!({"op":"save","edit":{"id":id,"name":"Teste","original":"Teste","epoch":s["epoch"],"revision":1,"data":revised}});
+    call(&mut db, save.clone()).unwrap();
+    assert_eq!(call(&mut db, save), Err(Error::Conflict));
+    drop(db);
+    let mut db = open(&path).unwrap();
+    let reopened = call(&mut db, json!({"op":"open","id":id})).unwrap();
+    assert!(reopened["draft"].is_null());
+    assert_eq!(reopened["content"]["revision"], 2);
+    assert_eq!(reopened["content"]["data"], revised);
     let copy = snapshot(&db).unwrap();
     assert_eq!(copy["version"], 3);
     assert_eq!(copy["data"]["assets"], json!([a]));
     let mut fresh = open(&dir.path().join("nova")).unwrap();
     let safety = dir.path().join("safe");
     restore(&mut fresh, &copy, &safety).unwrap();
+    assert_eq!(snapshot(&fresh).unwrap()["data"], copy["data"]);
+    let before = restore(&mut fresh, &parse_backup(LEGACY).unwrap(), &safety).unwrap();
     let mut bad = copy.clone();
     bad["data"]["assets"][0]["encoded"] = json!("AA==");
     assert!(restore(&mut fresh, &bad, &safety).is_err());
-    assert_eq!(snapshot(&fresh).unwrap()["data"], copy["data"]);
+    verify(&fresh, &before).unwrap();
+    use sha2::{Digest, Sha256};
+    let invalid = json!(format!("{:x}", Sha256::digest([0])));
+    bad["data"]["assets"][0]["id"] = invalid.clone();
+    bad["data"]["contents"][0]["data"]["content"][0]["attrs"]["assetId"] = invalid;
+    assert!(restore(&mut fresh, &bad, &safety).is_err());
+    verify(&fresh, &before).unwrap();
+    bad["data"]["assets"] = copy["data"]["assets"].clone();
+    assert!(restore(&mut fresh, &bad, &safety).is_err());
+    verify(&fresh, &before).unwrap();
+    fresh.execute_batch("CREATE TRIGGER abort_restore BEFORE INSERT ON contents BEGIN SELECT RAISE(ABORT,'fixture'); END;").unwrap();
+    assert!(restore(&mut fresh, &copy, &safety).is_err());
+    verify(&fresh, &before).unwrap();
+}
+#[test]
+fn backup_utf8_boundary() {
+    let dir = tempdir().unwrap();
+    let mut db = open(&dir.path().join("db")).unwrap();
+    let mut v = parse_backup(LEGACY).unwrap();
+    v["version"] = json!(2);
+    let before = restore(&mut db, &v, &dir.path().join("safe")).unwrap();
+    let a: Value = serde_json::from_slice(include_bytes!("../../tests/pixel.json")).unwrap();
+    v["version"] = json!(3);
+    v["data"]["assets"] = json!([a]);
+    let blocks = v["data"]["contents"][0]["data"]["content"]
+        .as_array_mut()
+        .unwrap();
+    blocks.push(json!({"type":"image","attrs":{"assetId":a["id"],"width":40,"alt":"Ação"}}));
+    blocks.push(json!({"type":"paragraph","content":[{"type":"text","text":"á"}]}));
+    let index = blocks.len() - 1;
+    let padding = LIMIT - 1 - serde_json::to_vec(&v).unwrap().len();
+    let mut text = String::with_capacity(padding + 4);
+    text.push('á');
+    text.extend(std::iter::repeat_n('x', padding));
+    v["data"]["contents"][0]["data"]["content"][index]["content"][0]["text"] = Value::String(text);
+    for size in LIMIT - 1..=LIMIT + 1 {
+        let bytes = serde_json::to_vec(&v).unwrap();
+        assert_eq!(bytes.len(), size);
+        if size > LIMIT {
+            assert_eq!(parse_backup(&bytes), Err(Error::TooLarge));
+            assert_eq!(
+                restore(&mut db, &v, &dir.path().join("safe")),
+                Err(Error::TooLarge)
+            );
+            verify(&db, &before).unwrap();
+            break;
+        }
+        assert!(parse_backup(&bytes).is_ok());
+        let Value::String(text) =
+            &mut v["data"]["contents"][0]["data"]["content"][index]["content"][0]["text"]
+        else {
+            unreachable!()
+        };
+        text.push('x');
+    }
 }
 #[test]
 fn large_asset_backup() {

@@ -1,5 +1,5 @@
 # Somente em runner Windows descartável. Não enviar teclas a outras aplicações.
-param([Parameter(Mandatory)][string]$Executable)
+param([Parameter(Mandatory)][string]$Executable, [switch]$ImageRecovery)
 $ErrorActionPreference = 'Stop'
 $database = Join-Path $env:APPDATA 'com.veloalabs.office.native/office.sqlite'
 if (!$env:GITHUB_ACTIONS -or (Test-Path $database)) { throw 'Requer perfil de CI vazio' }
@@ -145,13 +145,26 @@ try {
     Send-OfficeKeys 'Persistencia SQLite'
     Send-OfficeKeys '^s'
     Start-Sleep -Seconds 1
+    $checks = @()
+    if ($ImageRecovery) {
+        $pixel = Get-Content 'tests/pixel.json' -Raw | ConvertFrom-Json
+        $png = Join-Path $env:RUNNER_TEMP 'writer-fixture.png'
+        [IO.File]::WriteAllBytes($png, [Convert]::FromBase64String($pixel.encoded))
+        Invoke-OfficeControl 'Imagem'
+        Invoke-OfficeControl 'Arquivo de imagem'
+        Set-OfficeDialogPath $png
+        Invoke-OfficeControl 'Aplicar'
+        [void](Get-OfficeControl 'Salvo neste dispositivo')
+        $checks += '--image'
+    }
     Save-OfficeScreen 'editor'
     Stop-OfficeTest
-    node scripts/check-sqlite.mjs "$database"
+    node scripts/check-sqlite.mjs "$database" @checks
     if ($LASTEXITCODE) { throw 'Revisão ausente após encerramento forçado' }
     Start-OfficeTest
     Invoke-OfficeControl 'Notas de teste'
     [void](Get-OfficeControl 'Título do documento')
+    if ($ImageRecovery) { Save-OfficeScreen 'reaberto-com-imagem' }
     Invoke-OfficeControl 'Voltar'
     Invoke-OfficeControl 'Preferências'
     Invoke-OfficeControl 'Escuro'

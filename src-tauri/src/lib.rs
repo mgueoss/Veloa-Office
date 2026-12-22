@@ -137,9 +137,6 @@ pub fn snapshot(db: &Connection) -> Result<V> {
     let mut data = json!({"nodes":rows(db,"SELECT payload FROM nodes ORDER BY id")?,"contents":rows(db,"SELECT payload FROM contents ORDER BY id")?,"settings":prefs(db)?});
     let version = assets::attach(db, &mut data)?;
     let v = json!({"format":"veloa-office-backup","version":version,"createdAt":now(),"data":data});
-    if serde_json::to_vec(&v)?.len() > LIMIT {
-        return Err(Error::TooLarge);
-    }
     backup(&v)?;
     Ok(v)
 }

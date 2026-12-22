@@ -42,20 +42,8 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
         await office({ kind: "backup" });
         return;
       }
-      const { snapshot, checked, limit } = await import("./backup");
-      const b = await snapshot();
-      const blob = new Blob([JSON.stringify(b)], { type: "application/json" });
-      if (blob.size > limit)
-        throw Error(
-          "Backup acima de 64 MiB. Exporte os documentos individualmente.",
-        );
-      try {
-        await checked(b);
-      } catch {
-        throw Error(
-          "Dados acima dos limites de restauração. Exporte documentos individuais.",
-        );
-      }
+      const { snapshot, serializeBackup } = await import("./backup");
+      const { backup: b, blob } = await serializeBackup(await snapshot());
       download(b.createdAt.slice(0, 10) + ".veloa-backup.json", blob);
     });
   }
@@ -71,7 +59,12 @@ export default function Settings({ prefs }: { prefs: Prefs }) {
       if (native) {
         const selection = await office<{ token: string; text: string } | null>(
           file
-            ? { kind: "dropBackup", text: await file.text() }
+            ? {
+                kind: "dropBackup",
+                text: new TextDecoder("utf-8", { fatal: true }).decode(
+                  await file.arrayBuffer(),
+                ),
+              }
             : { kind: "pick" },
         );
         if (!selection) return;

@@ -272,7 +272,23 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
 pub fn document(v: &V) -> Result<()> {
     visit(v, 0, &mut 0)
 }
+// Count the exact compact UTF-8 representation without allocating another backup.
+#[derive(Default)]
+struct BackupSize(usize);
+impl std::io::Write for BackupSize {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(buf.len());
+        if self.0 > LIMIT {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 pub fn backup(v: &V) -> Result<()> {
+    serde_json::to_writer(BackupSize::default(), v).map_err(|_| Error::TooLarge)?;
     fields(v, &["format", "version", "createdAt", "data"])?;
     require(
         matches!(v["version"].as_u64(), Some(1..=3))
@@ -324,5 +340,5 @@ pub fn backup(v: &V) -> Result<()> {
         document(&c["data"])?;
     }
     crate::assets::validate(d)?;
-    require(docs.is_empty() && serde_json::to_vec(v)?.len() <= LIMIT)
+    require(docs.is_empty())
 }

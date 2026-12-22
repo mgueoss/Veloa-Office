@@ -6,7 +6,7 @@ Linux · pnpm lint, typecheck, test (17), build, build:native, cargo clippy e ca
 
 [Evidências](EVIDENCIAS.md) · [Dados](MIGRACAO.md) · [Medições](BENCHMARKS.md) · [DOCX](COMPATIBILIDADE-DOCX.md)
 
-Próxima etapa · ampliar os testes de anexos em Windows e perto de 64 MiB. Completar listas, links seguros e formatação DOCX, depois P1. A coleta de bytes sem referência está adiada para proteger undo e rascunhos.
+R3 A · base c5080ae. Dados e recuperação testados no Linux. Próxima etapa autorizada B, formatação e persistência.
 
 | Critério | Estado | Escopo |
 |---|---|---|
@@ -29,9 +29,9 @@ Próxima etapa · ampliar os testes de anexos em Windows e perto de 64 MiB. Comp
 | W17 | BLOCKED | PDF página/medidas/texto/ordem/numeração equivalem à prévia · Plano compartilhado. Falta comparação completa de saídas com formas e imagens. |
 | W18 | BLOCKED | Impressão real/cancelamento e exportação TXT/HTML preservados |
 | W19 | PASS | Backup v1 Native convertido, dados antigos íntegros · foundation_exports_survive_migration_and_rollback, writer_upgrade_copy_and_rollback e tests/migration.spec.ts. |
-| W20 | BLOCKED | Backup Writer com assets round-trip >16 MiB e limites simétricos · large_asset_backup passou. Falta o entorno de 64 MiB. |
+| W20 | PASS | JSON v3 UTF-8, limite inclusivo e ida e volta >16 MiB. Ver backup_utf8_boundary e large_asset_backup. |
 | W21 | PASS | Migração SQLite/Dexie com rollback e reabertura · Falha induzida e reabertura em tests/unit.test.ts e writer_upgrade_copy_and_rollback. |
-| W22 | BLOCKED | Autosave/draft/revisão/flush preservam novos campos e assets · assets_roundtrip recupera imagem após reabrir SQLite. Falta interrupção real com imagem no desktop. |
+| W22 | BLOCKED | Rascunho e revisão SQLite, undo/redo, flush Dexie e reabertura com imagem passaram. Falta executar -ImageRecovery no Windows instalado. |
 | W23 | PASS | Disco cheio/erro/concorrência não perde revisão confirmada |
 | W24 | BLOCKED | IPC/CSP/filesystem restritos, ZIP/XML/clipboard/imagem validados |
 | W25 | BLOCKED | Pesquisa/substituição e undo (P1) |
