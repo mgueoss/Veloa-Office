@@ -2,6 +2,8 @@
 
 ## 0.2.0 · Writer em desenvolvimento
 
+- R4 C2 preserva tipografia, espaçamento e recuo no DOCX e permite editar PNG e JPEG entre trechos de texto. As imagens de bloco anteriores continuam legíveis.
+
 - R4 C1 importa e exporta listas decimais e marcadores com até nove níveis, início personalizado, continuidade e reinício. Hyperlinks permitidos são preservados sem navegação automática.
 - Writer r2 inclui imagens locais por hash, backup v3 com mídia, seleção de tamanho e cor, tabelas proporcionais e suporte a mais pacotes DOCX.
 - Importação DOCX em uma cópia, tabelas editáveis, tachado, quebra antes do parágrafo e prévia de impressão paginada com cabeçalho, rodapé e zoom.

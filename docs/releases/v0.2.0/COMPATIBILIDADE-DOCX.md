@@ -20,3 +20,10 @@ O worker usa ZIP clássico em memória, sem escrita no disco, CRC32 e Decompress
 ## Evidências
 
 [Fixture independente](../../../tests/externo.docx) criada com python-docx 1.2.0 e [tabela exportada](tabela.docx) lida pelo mesmo pacote. Execute pnpm test e python3 scripts/check-writer.py antes do Playwright. Os testes em tests/docx.test.ts cobrem XML, ZIP e equivalência parcial. tests/import.spec.ts verifica edição offline, cancelamento e persistência.
+
+## R4 C2
+
+- PNG e JPEG incorporados em wp:inline dentro do parágrafo mantêm a posição entre os trechos, descrição e bytes. O Writer usa pixels inteiros a 96 dpi e deriva a altura da imagem original. A importação avisa sobre distorção corrigida. Um parágrafo simples com uma única imagem sem marcas pode voltar como bloco legado. Links de mídia, âncoras flutuantes e formatos vetoriais não são suportados.
+- Runs diretos e estilos explícitos simples de parágrafo e caractere. Cadeia basedOn limitada a 12 estilos, com aviso de ciclo. Normal e Heading1–3 usam os padrões do editor. Temas, estilos condicionais e herança completa do Word ficam fora do subconjunto. Fontes ausentes são substituídas por Roboto com aviso. O exportador grava Roboto ou Liberation Serif por nome, sem incorporar TTF no DOCX.
+- Tamanhos inteiros de 6 a 96 pt, RGB, negrito, itálico, sublinhado e tachado. Os destaques amarelo, verde, azul e rosa correspondem a yellow, green, cyan e magenta no Word. A tonalidade visual pode variar. Alinhamento, recuo esquerdo de 0 a 120 pt, antes/depois de 0 a 72 pt e entrelinha auto de 100 a 300%. Valores fracionários podem ser arredondados. Entrelinhas exact e atLeast geram aviso.
+- Reproduza com python3 scripts/fixture-c2.py (Pillow e python-docx), pnpm build, pnpm exec playwright test tests/import.spec.ts -g C2 e python3 scripts/check-c2.py. O verificador lê o arquivo produzido pelo navegador e confere os hashes vinculados a cada desenho, propriedades e texto após edição independente.

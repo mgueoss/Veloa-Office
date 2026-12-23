@@ -239,3 +239,77 @@ it("C1 conserva tabulações com link e não confia em TargetMode ausente", asyn
   replace("word/_rels/document.xml.rels", 'TargetMode="External"', "");
   expect((await read())[2].marks).toEqual([{ type: "bold" }]);
 });
+
+it("C2 adapta fonte, ciclo de estilo e altura fixa sem confundir com auto", async () => {
+  const files = unzipSync(new Uint8Array(await readFile("tests/c2.docx")));
+  for (const path of ["word/document.xml", "word/styles.xml"]) {
+    const xml = new TextDecoder()
+      .decode(files[path])
+      .replaceAll("Liberation Serif", "OutraFonte")
+      .replace('w:lineRule="auto"', 'w:lineRule="exact"')
+      .replace(
+        '<w:name w:val="BaseC2"/>',
+        '<w:name w:val="BaseC2"/><w:basedOn w:val="TextoC2"/>',
+      )
+      .replace(/<w:drawing>[\s\S]*?<\/w:drawing>/g, "");
+    files[path] = strToU8(xml);
+  }
+  const { data, warnings } = await importDocx(
+    new Blob([new Uint8Array(zipSync(files))]),
+  );
+  expect(warnings.join()).toContain("cíclico");
+  expect(warnings.join()).toContain("Roboto");
+  expect(warnings.join()).toContain("fixa");
+  expect(data.content[0].attrs?.spacing.line).toBe(120);
+  checkDoc(data);
+});
+it("C2 bloqueia âncora, vínculo externo e declaração MIME incompatível", async () => {
+  const files = unzipSync(new Uint8Array(await readFile("tests/c2.docx")));
+  for (const [path, a, b] of [
+    ["word/document.xml", "wp:inline", "wp:anchor"],
+    ["word/document.xml", "r:embed", "r:link"],
+    ["[Content_Types].xml", "image/png", "image/jpeg"],
+  ]) {
+    const xml = new TextDecoder().decode(files[path]).replaceAll(a, b);
+    await expect(
+      importDocx(
+        new Blob([new Uint8Array(zipSync({ ...files, [path]: strToU8(xml) }))]),
+      ),
+    ).rejects.toThrow(path === "[Content_Types].xml" ? /MIME/ : /insegura/);
+  }
+});
+
+it("C2 preserva as duas famílias, quatro destaques e medidas do Writer", async () => {
+  const { highlights, families } = await import("../src/writer/format");
+  const content = highlights.map((highlight, i) => ({
+    type: "paragraph",
+    attrs: {
+      textAlign: "justify",
+      spacing: { before: 5, after: 7, line: 133, indent: 20 },
+    },
+    content: [
+      {
+        type: "text",
+        text: " Espaço " + i + " ",
+        marks: [
+          {
+            type: "typography",
+            attrs: {
+              family: families[i % 2],
+              color: "#ae002f",
+              highlight,
+              size: 12 + i,
+            },
+          },
+          { type: "underline" },
+          { type: "strike" },
+        ],
+      },
+    ],
+  }));
+  const doc = { type: "doc", content };
+  checkDoc(doc);
+  const copy = await importDocx(renderDocx(doc));
+  checkDoc(copy.data);
+  expect(copy.data.content).toEqual(content);
+});

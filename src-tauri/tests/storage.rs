@@ -497,3 +497,24 @@ fn writer_format_reopen() {
         assert_eq!(call(&mut db, v), Err(Error::Validation));
     }
 }
+
+#[test]
+fn inline_asset_backup() {
+    let dir = tempdir().unwrap();
+    let mut db = open(&dir.path().join("base")).unwrap();
+    let a: Value = serde_json::from_slice(include_bytes!("../../tests/pixel.json")).unwrap();
+    let img = json!({"type":"inlineImage","attrs":{"assetId":a["id"],"width":40,"alt":"Imagem"}});
+    let create = json!({"op":"create","name":"Imagem","kind":"doc","parent":null,"data":{"type":"doc","content":[{"type":"paragraph","content":[img,{"type":"text","text":"Ação"},img]}]}});
+    assert!(call(&mut db, create.clone()).is_err());
+    call(
+        &mut db,
+        json!({"op":"stageAsset","id":a["id"],"encoded":a["encoded"]}),
+    )
+    .unwrap();
+    call(&mut db, create).unwrap();
+    let copy = snapshot(&db).unwrap();
+    assert_eq!(copy["data"]["assets"], json!([a]));
+    let mut fresh = open(&dir.path().join("nova")).unwrap();
+    restore(&mut fresh, &copy, &dir.path().join("safe")).unwrap();
+    assert_eq!(snapshot(&fresh).unwrap()["data"], copy["data"]);
+}

@@ -1,6 +1,7 @@
+import { DocStyles } from "./docxStyles";
 import { Numbering } from "./numbering";
 import { safeLink } from "./format";
-import { inspect } from "./assets";
+import { dimensions, inspect } from "./assets";
 import { defaultPage } from "./page";
 import { SaxesParser } from "saxes";
 import type { JSONContent } from "@tiptap/core";
@@ -14,9 +15,14 @@ function valid(condition: unknown): asserts condition {
   if (!condition) throw Error("Estrutura DOCX não suportada ou insegura.");
 }
 export async function importDocx(file: Blob) {
+  const mimes = new Map<string, string>();
+  const styles = new DocStyles(warn);
+  let stylePath = "";
+  const imageIds = new Set<string>();
+  let drawing: JSONContent | undefined;
   const drawings = new Map<
     JSONContent,
-    { rid: string; width: number; alt: string }
+    { rid: string; width: number; height: number; alt: string; inline: boolean }
   >();
   const media = new Map<string, Uint8Array<ArrayBuffer>>();
   const parts = await readPackage(file);
@@ -38,8 +44,11 @@ export async function importDocx(file: Blob) {
     main = false,
     entry = false,
     body = false;
+  function priority(path: string) {
+    return path.endsWith(".rels") ? 0 : path === "word/document.xml" ? 2 : 1;
+  }
   for (const [path, bytes] of [...parts].sort(
-    ([a], [b]) => Number(b.endsWith(".rels")) - Number(a.endsWith(".rels")),
+    ([a], [b]) => priority(a) - priority(b),
   )) {
     if (!/\.(xml|rels)$/i.test(path)) {
       if (!path.startsWith("docProps/") && !path.startsWith("word/media/"))
@@ -64,6 +73,7 @@ export async function importDocx(file: Blob) {
       cell: JSONContent | undefined,
       header = false;
     const widths: number[] = [];
+    let inherited: NonNullable<JSONContent["marks"]> = [];
     let p: JSONContent | undefined,
       marks: NonNullable<JSONContent["marks"]> = [];
     function append(run: JSONContent) {
@@ -95,6 +105,14 @@ export async function importDocx(file: Blob) {
               ? ["Default", "Override"].includes(name)
               : name === "Types"),
         );
+        if (parent) {
+          const key =
+            name === "Default"
+              ? attr("Extension").toLowerCase()
+              : attr("PartName");
+          valid(key && !mimes.has(key));
+          mimes.set(key, attr("ContentType"));
+        }
         if (attr("PartName") === "/word/document.xml") {
           valid(
             !main &&
@@ -145,6 +163,18 @@ export async function importDocx(file: Blob) {
             valid(!numberingPath);
             numberingPath = base + target;
           }
+          if (
+            path === "word/_rels/document.xml.rels" &&
+            type === office + "image"
+          )
+            imageIds.add(id);
+          if (
+            path === "word/_rels/document.xml.rels" &&
+            type === office + "styles"
+          ) {
+            valid(!stylePath);
+            stylePath = base + target;
+          }
           if (path === "word/_rels/document.xml.rels")
             targets.set(id, base + target);
           valid(parts.has(base + target));
@@ -158,6 +188,9 @@ export async function importDocx(file: Blob) {
           }
         }
       }
+      const get = (key: string) => attr(key, word);
+      if (path === stylePath && tag.uri === word)
+        styles.read(name, parent, get);
       if (path === numberingPath && tag.uri === word)
         numbering.read(name, parent, (k) => attr(k, word));
       if (band && tag.uri === word && name === "fldSimple")
@@ -165,19 +198,43 @@ export async function importDocx(file: Blob) {
       if (path !== "word/document.xml") return;
       if (!parent) valid(tag.uri === word && name === "document");
       if (name === "drawing" && tag.uri === word) {
-        valid(p && !cell && !drawings.has(p));
-        drawings.set(p, { rid: "", width: 0, alt: "" });
+        valid(p && parent === "r" && !drawing);
+        drawing = {
+          type: "inlineImage",
+          ...(link
+            ? { marks: [{ type: "writerLink", attrs: { href: link } }] }
+            : {}),
+        };
+        p.content!.push(drawing);
+        drawings.set(drawing, {
+          rid: "",
+          width: 0,
+          height: 0,
+          alt: "",
+          inline: false,
+        });
         return;
       }
-      if (p && stack.includes("drawing")) {
-        const image = drawings.get(p);
-        valid(image);
+      if (drawing) {
+        const image = drawings.get(drawing)!;
+        const wp =
+          tag.uri ===
+          "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
         if (name === "anchor") valid(false);
-        if (name === "extent")
+        if (wp && name === "inline") {
+          valid(!image.inline && parent === "drawing");
+          image.inline = true;
+        }
+        if (wp && name === "extent") {
           image.width = Math.round(Number(attr("cx")) / 9525);
-        if (name === "docPr") image.alt = attr("descr");
-        if (name === "blip") {
-          valid(!image.rid);
+          image.height = Number(attr("cy")) / 9525;
+        }
+        if (wp && name === "docPr") image.alt = attr("descr");
+        if (
+          name === "blip" &&
+          tag.uri === "http://schemas.openxmlformats.org/drawingml/2006/main"
+        ) {
+          valid(!image.rid && !attr("link", office.slice(0, -1)));
           image.rid = attr("embed", office.slice(0, -1));
         }
         return;
@@ -261,53 +318,24 @@ export async function importDocx(file: Blob) {
         valid(false);
       } else if (name === "p") {
         valid((parent === "body" || (parent === "tc" && cell)) && !p);
+        inherited = [];
         p = { type: "paragraph", content: [] };
         (cell?.content ?? content).push(p);
       } else if (name === "pStyle" && p) {
         if (/^Heading[123]$/.test(val)) {
           p.type = "heading";
           p.attrs = { ...p.attrs, level: Number(val.at(-1)) };
-        } else if (val !== "Normal") warn("Estilos substituídos");
-      } else if (
-        name === "jc" &&
-        p &&
-        ["left", "center", "right", "both"].includes(val)
-      ) {
-        p.attrs = { ...p.attrs, textAlign: val === "both" ? "justify" : val };
-      } else if (name === "r") {
+        } else if (val !== "Normal") styles.apply(val, p, inherited);
+      } else if (parent === "pPr" && p && styles.paragraph(p, name, get))
+        return;
+      else if (name === "r") {
         valid(parent === "p" || parent === "hyperlink");
-        marks = link ? [{ type: "writerLink", attrs: { href: link } }] : [];
-      } else if (parent === "rPr" && (name === "sz" || name === "color")) {
-        const size = Number(val) / 2;
-        if (
-          name === "sz"
-            ? !Number.isInteger(size) || size < 6 || size > 96
-            : !/^[a-fA-F0-9]{6}$/.test(val)
-        ) {
-          warn("Estilos adaptados");
-          return;
-        }
-        let style = marks.find((m) => m.type === "typography");
-        if (!style) {
-          style = { type: "typography", attrs: { size: 11, color: "#191c30" } };
-          marks.push(style);
-        }
-        if (name === "sz") style.attrs!.size = size;
-        else style.attrs!.color = "#" + val.toLowerCase();
-      } else if (parent === "rPr" && ["b", "i", "u", "strike"].includes(name)) {
-        const type =
-          name === "strike"
-            ? "strike"
-            : name === "b"
-              ? "bold"
-              : name === "i"
-                ? "italic"
-                : "underline";
-        if (
-          !["none", "false", "off", "0"].includes(val) &&
-          !marks.some((m) => m.type === type)
-        )
-          marks.push({ type });
+        marks = inherited.length ? structuredClone(inherited) : [];
+        if (link) marks.push({ type: "writerLink", attrs: { href: link } });
+      } else if (parent === "rPr" && name === "rStyle")
+        styles.apply(val, undefined, marks);
+      else if (parent === "rPr" && styles.run(marks, name, get)) {
+        return;
       } else if (name === "t") valid(p && parent === "r");
       else if (name === "br" || name === "cr") {
         valid(p && parent === "r");
@@ -347,6 +375,7 @@ export async function importDocx(file: Blob) {
     parser.on("cdata", text);
     parser.on("closetag", () => {
       const end = stack.pop();
+      if (end === "drawing") drawing = undefined;
       if (end === "hyperlink") link = undefined;
       if (end === "p") p = undefined;
       if (end === "tc") cell = undefined;
@@ -358,28 +387,50 @@ export async function importDocx(file: Blob) {
       warn("Partes auxiliares omitidas");
   }
   valid(main && entry && body && content.length);
-  const resolved = new Map<string, string>();
+  const resolved = new Map<string, Awaited<ReturnType<typeof inspect>>>();
   for (const [node, d] of drawings) {
     valid(
-      !node.content?.length &&
+      d.inline &&
+        imageIds.has(d.rid) &&
+        Number.isFinite(d.height) &&
+        d.height > 0 &&
         d.width >= 1 &&
         d.width <= 2000 &&
         d.alt.length <= 512,
     );
     const path = targets.get(d.rid);
     valid(path && path.startsWith("word/media/"));
-    let id = resolved.get(path);
-    if (!id) {
+    let info = resolved.get(path);
+    if (!info) {
       const source = parts.get(path);
       valid(source && source.length <= 8388608);
+      const mime =
+        mimes.get("/" + path) ??
+        mimes.get(path.slice(path.lastIndexOf(".") + 1).toLowerCase());
+      if (dimensions(source).mime !== mime)
+        throw Error("MIME incompatível com a imagem.");
       const bytes = new Uint8Array(source);
-      id = (await inspect(bytes)).id;
-      media.set(id, bytes);
-      resolved.set(path, id);
+      info = await inspect(bytes);
+      if (!media.has(info.id)) media.set(info.id, bytes);
+      resolved.set(path, info);
     }
-    delete node.content;
-    node.type = "image";
-    node.attrs = { assetId: id, width: d.width, alt: d.alt };
+    if (Math.abs((info.height * d.width) / info.width - d.height) > 1)
+      warn("Proporção original da imagem restaurada");
+    node.attrs = { assetId: info.id, width: d.width, alt: d.alt };
+  }
+  for (const p of content) {
+    if (
+      p.type === "paragraph" &&
+      !p.attrs &&
+      !p.content?.[0]?.marks &&
+      p.content?.length === 1 &&
+      p.content[0].type === "inlineImage" &&
+      !numbering.refs.has(p)
+    ) {
+      p.type = "image";
+      p.attrs = p.content[0].attrs;
+      delete p.content;
+    }
   }
   for (const k of ["header", "footer"] as const) {
     const id = refs.get(k);

@@ -1,3 +1,5 @@
+import { colors } from "./docxStyles";
+import { highlights, families, spacing } from "./format";
 import { safeLink } from "./format";
 import type { Media } from "../storageImage";
 import { getPage } from "./page";
@@ -19,13 +21,27 @@ const marks: Record<string, string> = {
   italic: "<w:i/>",
   underline: '<w:u w:val="single"/>',
 };
+function typography(a: NonNullable<JSONContent["attrs"]>) {
+  const font = families.find((f) => f === a.family) ?? "Roboto";
+  const color = colors[highlights.indexOf(a.highlight)];
+  return (
+    `<w:rFonts w:ascii="${font}" w:hAnsi="${font}"/>` +
+    (color ? `<w:highlight w:val="${color}"/>` : "")
+  );
+}
+function paragraphStyle(node: JSONContent) {
+  if (!node.attrs?.spacing) return "";
+  const s = spacing.parse(node.attrs.spacing);
+  return `<w:spacing w:before="${20 * s.before}" w:after="${20 * s.after}" w:line="${Math.round(2.4 * s.line)}" w:lineRule="auto"/><w:ind w:left="${20 * s.indent}"/>`;
+}
 function run(node: JSONContent) {
   if (node.type === "hardBreak") return "<w:r><w:br/></w:r>";
   if (node.type !== "text") throw Error("Conteúdo incompatível com DOCX.");
   const formatting = (node.marks ?? [])
     .map((m) =>
       m.type === "typography"
-        ? '<w:color w:val="' +
+        ? typography(m.attrs!) +
+          '<w:color w:val="' +
           m.attrs!.color.slice(1).toUpperCase() +
           '"/><w:sz w:val="' +
           m.attrs!.size * 2 +
@@ -41,12 +57,12 @@ function run(node: JSONContent) {
     "</w:t></w:r>"
   );
 }
-function blocks() {
+function blocks(draw: (n: JSONContent) => string) {
   const definitions: string[] = [],
     instances: string[] = [];
   const links = new Map<string, string>();
   function linked(n: JSONContent) {
-    const xml = run(n);
+    const xml = n.type === "inlineImage" ? draw(n) : run(n);
     const mark = n.marks?.find((m) => m.type === "writerLink");
     if (!mark) return xml;
     const href = mark.attrs?.href;
@@ -148,6 +164,7 @@ function blocks() {
       heading +
       (node.attrs?.breakBefore ? "<w:pageBreakBefore/>" : "") +
       num +
+      paragraphStyle(node) +
       (node.attrs?.textAlign
         ? '<w:jc w:val="' +
           (alignment === "justify" ? "both" : escapeXml(alignment)) +
@@ -161,29 +178,33 @@ function blocks() {
   return { paragraph, definitions, instances, links };
 }
 export function renderDocx(document: JSONContent, media: Media = new Map()) {
-  const { paragraph, definitions, instances, links } = blocks();
   const pg = getPage(document.attrs?.page);
   const pictures: Record<string, Uint8Array> = {};
   let relations = "";
+  let next = 0;
+  function draw(n: JSONContent) {
+    const i = next++;
+    const id = n.attrs!.assetId,
+      m = media.get(id);
+    if (!m) throw Error("Imagem ausente.");
+    const path = "media/" + id + (m.mime === "image/png" ? ".png" : ".jpg");
+    pictures["word/" + path] = m.bytes;
+    relations +=
+      '<Relationship Id="img' +
+      i +
+      '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="' +
+      path +
+      '"/>';
+    const x = n.attrs!.width * 9525,
+      y = Math.round((x * m.height) / m.width);
+    const alt = escapeXml(n.attrs!.alt).replaceAll('"', "&quot;");
+    return `<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><wp:extent cx="${x}" cy="${y}"/><wp:docPr id="${i + 1}" name="Imagem" descr="${alt}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="Imagem"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img${i}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${x}" cy="${y}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  }
+  const { paragraph, definitions, instances, links } = blocks(draw);
   const body = (document.content ?? [])
-    .map((n, i) => {
-      if (n.type !== "image") return paragraph(n);
-      const id = n.attrs!.assetId,
-        m = media.get(id);
-      if (!m) throw Error("Imagem ausente.");
-      const path = "media/" + id + (m.mime === "image/png" ? ".png" : ".jpg");
-      pictures["word/" + path] = m.bytes;
-      relations +=
-        '<Relationship Id="img' +
-        i +
-        '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="' +
-        path +
-        '"/>';
-      const x = n.attrs!.width * 9525,
-        y = Math.round((x * m.height) / m.width);
-      const alt = escapeXml(n.attrs!.alt).replaceAll('"', "&quot;");
-      return `<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><wp:extent cx="${x}" cy="${y}"/><wp:docPr id="${i + 1}" name="Imagem" descr="${alt}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="Imagem"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img${i}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${x}" cy="${y}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
-    })
+    .map((n) =>
+      n.type === "image" ? "<w:p>" + draw(n) + "</w:p>" : paragraph(n),
+    )
     .join("");
   const rel =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";

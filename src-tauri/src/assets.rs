@@ -7,7 +7,7 @@ use std::io::Cursor;
 pub fn ids(data: &V) -> BTreeSet<String> {
     let mut set = BTreeSet::new();
     fn walk(v: &V, out: &mut BTreeSet<String>) {
-        if v["type"] == "image" {
+        if v["type"] == "image" || v["type"] == "inlineImage" {
             out.insert(
                 v["attrs"]["assetId"]
                     .as_str()

@@ -141,7 +141,7 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
     )?;
     require((tag == "doc") == (depth == 0) && (tag == "text") == obj.contains_key("text"))?;
     if let Some(marks) = obj.get("marks") {
-        require(matches!(tag, "text" | "hardBreak"))?;
+        require(matches!(tag, "text" | "hardBreak" | "inlineImage"))?;
         let mut seen = HashSet::new();
         for m in marks.as_array().ok_or(Error::Validation)? {
             if m["type"] == "writerLink" {
@@ -188,13 +188,16 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
         let a = &v["attrs"];
         require(a["colspan"] == 1 && a["rowspan"] == 1 && a.get("colwidth").is_some())?;
     }
-    if tag == "image" {
+    if tag == "image" || tag == "inlineImage" {
         let a = &v["attrs"];
         fields(a, &["assetId", "width", "alt"])?;
         let hash = string(a, "assetId")?;
         return require(
-            depth == 1
-                && !obj.contains_key("content")
+            (if tag == "image" {
+                depth == 1
+            } else {
+                depth >= 2
+            }) && !obj.contains_key("content")
                 && hash.len() == 64
                 && hash
                     .bytes()
@@ -319,7 +322,7 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
         }
         "listItem" => children.first().is_some_and(|c| c["type"] == "paragraph"),
         "heading" | "paragraph" => true,
-        "text" | "hardBreak" => !obj.contains_key("content"),
+        "text" | "hardBreak" | "inlineImage" => !obj.contains_key("content"),
         _ => false,
     })?;
     for c in children {
@@ -333,7 +336,7 @@ fn visit(v: &V, depth: usize, count: &mut usize) -> Result<()> {
                     "paragraph" | "heading" | "bulletList" | "orderedList" | "table" | "image"
                 )
             }
-            "heading" | "paragraph" => matches!(ct, "text" | "hardBreak"),
+            "heading" | "paragraph" => matches!(ct, "text" | "hardBreak" | "inlineImage"),
             _ => ct == "listItem",
         })?;
         visit(c, depth + 1, count)?;
