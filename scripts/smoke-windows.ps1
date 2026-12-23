@@ -59,6 +59,12 @@ function Get-OfficeControl([string]$Name) {
     }
     for ($i=0;$i -lt 60;$i++) {
         $element = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+        # WebView2 appends the localized file selection status to this button's name.
+        if (!$element -and $Name -eq 'Arquivo de imagem') {
+            $buttons = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+            $element = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$buttons) |
+                Where-Object { $_.Current.Name.StartsWith('Arquivo de imagem: ') } | Select-Object -First 1
+        }
         if ($element) { return $element }
         Start-Sleep -Milliseconds 250
     }
