@@ -1,3 +1,4 @@
+import { safeLink } from "./format";
 import type { Media } from "../storageImage";
 import { getPage } from "./page";
 import type { JSONContent } from "@tiptap/core";
@@ -40,65 +41,127 @@ function run(node: JSONContent) {
     "</w:t></w:r>"
   );
 }
-function paragraph(node: JSONContent): string {
-  if (node.type === "table") {
-    const rows = node.content ?? [];
-    const grid = rows[0]?.content
-      ?.map(
-        (cell) =>
-          '<w:gridCol w:w="' +
-          Math.round((cell.attrs?.colwidth?.[0] ?? 120) * 15) +
-          '"/>',
-      )
-      .join("");
-    const borders = ["top", "bottom", "left", "right", "insideH", "insideV"]
-      .map((k) => "<w:" + k + ' w:val="single" w:sz="4"/>')
-      .join("");
+function blocks() {
+  const definitions: string[] = [],
+    instances: string[] = [];
+  const links = new Map<string, string>();
+  function linked(n: JSONContent) {
+    const xml = run(n);
+    const mark = n.marks?.find((m) => m.type === "writerLink");
+    if (!mark) return xml;
+    const href = mark.attrs?.href;
+    if (typeof href !== "string" || !safeLink(href))
+      throw Error("Link inseguro.");
+    if (!links.has(href)) links.set(href, "link" + links.size);
     return (
-      "<w:tbl><w:tblPr><w:tblBorders>" +
-      borders +
-      "</w:tblBorders></w:tblPr><w:tblGrid>" +
-      grid +
-      "</w:tblGrid>" +
-      rows
-        .map(
-          (row) =>
-            "<w:tr>" +
-            (row.content?.[0]?.type === "tableHeader"
-              ? "<w:trPr><w:tblHeader/></w:trPr>"
-              : "") +
-            row.content
-              ?.map(
-                (c) =>
-                  "<w:tc>" + c.content?.map(paragraph).join("") + "</w:tc>",
-              )
-              .join("") +
-            "</w:tr>",
-        )
-        .join("") +
-      "</w:tbl>"
+      '<w:hyperlink r:id="' + links.get(href) + '">' + xml + "</w:hyperlink>"
     );
   }
-  if (node.type !== "paragraph" && node.type !== "heading")
-    throw Error(
-      "Esta primeira exportação DOCX aceita parágrafos e títulos. Listas ainda não são suportadas.",
+  function paragraph(node: JSONContent, depth = 0, num = ""): string {
+    if (node.type === "orderedList" || node.type === "bulletList") {
+      if (depth > 8 || !node.content?.length)
+        throw Error("Lista vazia ou acima de nove níveis.");
+      const id = definitions.length + 1,
+        ordered = node.type === "orderedList",
+        start = node.attrs?.start ?? 1;
+      if (!Number.isInteger(start) || start < 0 || start > 2147483647)
+        throw Error("Início de lista inválido.");
+      definitions.push(
+        `<w:abstractNum w:abstractNumId="${id}"><w:multiLevelType w:val="multilevel"/><w:lvl w:ilvl="${depth}"><w:start w:val="${start}"/><w:numFmt w:val="${ordered ? "decimal" : "bullet"}"/><w:lvlText w:val="${ordered ? "%" + (depth + 1) + "." : "•"}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${720 * (depth + 1)}" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>`,
+      );
+      instances.push(
+        `<w:num w:numId="${id}"><w:abstractNumId w:val="${id}"/></w:num>`,
+      );
+      const props = `<w:numPr><w:ilvl w:val="${depth}"/><w:numId w:val="${id}"/></w:numPr>`;
+      return node.content
+        .map((item) => {
+          if (
+            item.type !== "listItem" ||
+            item.content?.[0]?.type !== "paragraph"
+          )
+            throw Error("Item de lista inválido.");
+          return item.content
+            .map((child, i) => {
+              if (
+                i &&
+                child.type !== "orderedList" &&
+                child.type !== "bulletList"
+              )
+                throw Error(
+                  "Use um parágrafo por item de lista para exportar DOCX.",
+                );
+              return paragraph(child, depth + 1, i ? "" : props);
+            })
+            .join("");
+        })
+        .join("");
+    }
+
+    if (node.type === "table") {
+      const rows = node.content ?? [];
+      const grid = rows[0]?.content
+        ?.map(
+          (cell) =>
+            '<w:gridCol w:w="' +
+            Math.round((cell.attrs?.colwidth?.[0] ?? 120) * 15) +
+            '"/>',
+        )
+        .join("");
+      const borders = ["top", "bottom", "left", "right", "insideH", "insideV"]
+        .map((k) => "<w:" + k + ' w:val="single" w:sz="4"/>')
+        .join("");
+      return (
+        "<w:tbl><w:tblPr><w:tblBorders>" +
+        borders +
+        "</w:tblBorders></w:tblPr><w:tblGrid>" +
+        grid +
+        "</w:tblGrid>" +
+        rows
+          .map(
+            (row) =>
+              "<w:tr>" +
+              (row.content?.[0]?.type === "tableHeader"
+                ? "<w:trPr><w:tblHeader/></w:trPr>"
+                : "") +
+              row.content
+                ?.map(
+                  (c) =>
+                    "<w:tc>" +
+                    c.content?.map((n) => paragraph(n)).join("") +
+                    "</w:tc>",
+                )
+                .join("") +
+              "</w:tr>",
+          )
+          .join("") +
+        "</w:tbl>"
+      );
+    }
+    if (node.type !== "paragraph" && node.type !== "heading")
+      throw Error("Bloco incompatível com DOCX.");
+    const alignment = node.attrs?.textAlign ?? "left";
+    const level = Number(node.attrs?.level);
+    const heading =
+      node.type === "heading" ? '<w:pStyle w:val="Heading' + level + '"/>' : "";
+    return (
+      "<w:p><w:pPr>" +
+      heading +
+      (node.attrs?.breakBefore ? "<w:pageBreakBefore/>" : "") +
+      num +
+      (node.attrs?.textAlign
+        ? '<w:jc w:val="' +
+          (alignment === "justify" ? "both" : escapeXml(alignment)) +
+          '"/>'
+        : "") +
+      "</w:pPr>" +
+      (node.content ?? []).map(linked).join("") +
+      "</w:p>"
     );
-  const alignment = node.attrs?.textAlign ?? "left";
-  const level = Number(node.attrs?.level);
-  const heading =
-    node.type === "heading" ? '<w:pStyle w:val="Heading' + level + '"/>' : "";
-  return (
-    "<w:p><w:pPr>" +
-    heading +
-    (node.attrs?.breakBefore ? "<w:pageBreakBefore/>" : "") +
-    '<w:jc w:val="' +
-    (alignment === "justify" ? "both" : escapeXml(alignment)) +
-    '"/></w:pPr>' +
-    (node.content ?? []).map(run).join("") +
-    "</w:p>"
-  );
+  }
+  return { paragraph, definitions, instances, links };
 }
 export function renderDocx(document: JSONContent, media: Media = new Map()) {
+  const { paragraph, definitions, instances, links } = blocks();
   const pg = getPage(document.attrs?.page);
   const pictures: Record<string, Uint8Array> = {};
   let relations = "";
@@ -122,6 +185,16 @@ export function renderDocx(document: JSONContent, media: Media = new Map()) {
       return `<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><wp:extent cx="${x}" cy="${y}"/><wp:docPr id="${i + 1}" name="Imagem" descr="${alt}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="Imagem"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img${i}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${x}" cy="${y}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
     })
     .join("");
+  const rel =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+  for (const [href, id] of links)
+    relations += `<Relationship Id="${id}" Type="${rel}hyperlink" TargetMode="External" Target="${escapeXml(href)}"/>`;
+  if (definitions.length) {
+    pictures["word/numbering.xml"] = strToU8(
+      `<w:numbering xmlns:w="${ns}">${definitions.join("")}${instances.join("")}</w:numbering>`,
+    );
+    relations += `<Relationship Id="numbers" Type="${rel}numbering" Target="numbering.xml"/>`;
+  }
   const [w, h] = pg.paper === "A4" ? [11906, 16838] : [12240, 15840];
   const twips = (mm: number) => Math.round((mm * 1440) / 25.4);
   const section = `<w:sectPr><w:headerReference w:type="default" r:id="rId2"/><w:footerReference w:type="default" r:id="rId3"/><w:pgSz w:w="${pg.landscape ? h : w}" w:h="${pg.landscape ? w : h}" w:orient="${pg.landscape ? "landscape" : "portrait"}"/><w:pgMar w:top="${twips(pg.top)}" w:right="${twips(pg.right)}" w:bottom="${twips(pg.bottom)}" w:left="${twips(pg.left)}" w:header="${twips(pg.top / 2)}" w:footer="${twips(pg.bottom / 2)}" w:gutter="0"/></w:sectPr>`;
@@ -159,7 +232,11 @@ export function renderDocx(document: JSONContent, media: Media = new Map()) {
   const files = {
     ...pictures,
     "[Content_Types].xml": strToU8(
-      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>',
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' +
+        (definitions.length
+          ? '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>'
+          : "") +
+        "</Types>",
     ),
     "_rels/.rels": relation("officeDocument", "word/document.xml"),
     "word/_rels/document.xml.rels": relation("styles", "styles.xml"),

@@ -177,3 +177,50 @@ test("tamanho e cor persistem no documento e na prévia", async ({
     p.locator(".sheet text").filter({ hasText: "Estilo" }),
   ).toHaveAttribute("font-size", "24");
 });
+
+test("C1 listas e links editáveis sem rede", async ({ page: p, context }) => {
+  await p.goto("./");
+  await p.getByText("Disponível offline").waitFor({ timeout: 10000 });
+  await context.setOffline(true);
+  const requests: string[] = [];
+  p.on("request", (r) => {
+    if (r.url().includes("example.org")) requests.push(r.url());
+  });
+  const picker = p.getByLabel("Selecionar DOCX");
+  await picker.setInputFiles("tests/c1.docx");
+  await expect(p.getByText(/Link sem destino seguro/)).toBeVisible();
+  await p.getByText("Cancelar").click();
+  await expect(p.getByText("Nenhum arquivo recente")).toBeVisible();
+  await picker.setInputFiles("tests/c1.docx");
+  await p.getByText("Importar cópia").click();
+  const e = p.locator(".tiptap");
+  await expect(e.locator("ol").first()).toHaveAttribute("start", "4");
+  await expect(e.locator("ol ul")).toHaveText("Detalhe");
+  await expect(e.locator(".writer-link")).toHaveCount(2);
+  await e.getByText("Site", { exact: true }).click();
+  await e.getByText("Cinco", { exact: true }).click();
+  await p.keyboard.press("End");
+  await p.keyboard.press("Enter");
+  await p.keyboard.type("Novo");
+  await p.keyboard.press("Tab");
+  await expect(e.locator("ol ol")).toHaveText("Novo");
+  await expect(p.getByText("Salvo neste dispositivo")).toBeVisible();
+  await p.keyboard.press("Shift+Tab");
+  await expect(e.locator("ol ol")).toHaveCount(0);
+  await p.keyboard.press("Control+z");
+  await expect(e.locator("ol ol")).toHaveCount(1);
+  await p.keyboard.press("Control+y");
+  await expect(e.locator("ol ol")).toHaveCount(0);
+  await expect(p.getByText("Salvo neste dispositivo")).toBeVisible();
+  await p.reload();
+  await expect(e.locator("ol").first()).toContainText("Novo");
+  await expect(e.locator("ol").nth(1)).toHaveAttribute("start", "6");
+  await expect(e.locator(".writer-link").first()).toHaveAttribute(
+    "title",
+    "https://example.org/a?x=1&y=2",
+  );
+  await p.getByLabel("Imprimir ou salvar como PDF").click();
+  await expect(p.locator(".sheet")).toHaveCount(2);
+  await expect(p.locator(".sheet").last()).toContainText("Seis");
+  expect(requests).toEqual([]);
+});

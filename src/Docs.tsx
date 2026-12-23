@@ -508,8 +508,8 @@ export default function Writer({
               </button>
             </fieldset>
             <p>
-              O DOCX não preserva fonte, destaque, espaçamento, recuo nem
-              destinos de links. O backup mantém esses dados.
+              O DOCX não preserva fonte, destaque, espaçamento nem recuo
+              personalizado. O backup mantém esses dados.
             </p>
             <p role="status">{exportMessage}</p>
           </Modal>

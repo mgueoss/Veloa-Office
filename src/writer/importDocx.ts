@@ -1,3 +1,5 @@
+import { Numbering } from "./numbering";
+import { safeLink } from "./format";
 import { inspect } from "./assets";
 import { defaultPage } from "./page";
 import { SaxesParser } from "saxes";
@@ -26,13 +28,19 @@ export async function importDocx(file: Blob) {
   function warn(s: string) {
     warnings.set(s, (warnings.get(s) ?? 0) + 1);
   }
+  const numbering = new Numbering();
+  const links = new Map<string, string>();
+  let link: string | undefined;
+  let numberingPath = "";
   const content: JSONContent[] = [];
   let nodes = 0,
     chars = 0,
     main = false,
     entry = false,
     body = false;
-  for (const [path, bytes] of parts) {
+  for (const [path, bytes] of [...parts].sort(
+    ([a], [b]) => Number(b.endsWith(".rels")) - Number(a.endsWith(".rels")),
+  )) {
     if (!/\.(xml|rels)$/i.test(path)) {
       if (!path.startsWith("docProps/") && !path.startsWith("word/media/"))
         warn("Imagens omitidas");
@@ -57,7 +65,14 @@ export async function importDocx(file: Blob) {
       header = false;
     const widths: number[] = [];
     let p: JSONContent | undefined,
-      marks: { type: string; attrs?: { size: number; color: string } }[] = [];
+      marks: NonNullable<JSONContent["marks"]> = [];
+    function append(run: JSONContent) {
+      // Count expanded link targets too, even if thousands of runs share one ID.
+      chars += (run.text?.length ?? 1) + (link?.length ?? 0);
+      valid(p && chars <= 4000000);
+      if (marks.length) run.marks = [...marks];
+      p.content!.push(run);
+    }
     parser.on("doctype", () => valid(false));
     parser.on("processinginstruction", () => valid(false));
     parser.on("opentag", (tag) => {
@@ -104,18 +119,32 @@ export async function importDocx(file: Blob) {
               path === "_rels/.rels"
                 ? ""
                 : path.slice(0, path.lastIndexOf("_rels/"));
+          valid(id && !ids.has(id));
+          ids.add(id);
+          if (
+            type === office + "hyperlink" &&
+            path === "word/_rels/document.xml.rels"
+          ) {
+            if (attr("TargetMode") === "External" && safeLink(target))
+              links.set(id, target);
+            else warn("Link incompatível convertido em texto");
+            return;
+          }
           while (target.startsWith("../")) {
             valid(base);
             base = base.slice(0, base.slice(0, -1).lastIndexOf("/") + 1);
             target = target.slice(3);
           }
           valid(
-            id &&
-              !ids.has(id) &&
-              ["", "Internal"].includes(attr("TargetMode")) &&
-              safePath(target),
+            ["", "Internal"].includes(attr("TargetMode")) && safePath(target),
           );
-          ids.add(id);
+          if (
+            type === office + "numbering" &&
+            path === "word/_rels/document.xml.rels"
+          ) {
+            valid(!numberingPath);
+            numberingPath = base + target;
+          }
           if (path === "word/_rels/document.xml.rels")
             targets.set(id, base + target);
           valid(parts.has(base + target));
@@ -129,6 +158,8 @@ export async function importDocx(file: Blob) {
           }
         }
       }
+      if (path === numberingPath && tag.uri === word)
+        numbering.read(name, parent, (k) => attr(k, word));
       if (band && tag.uri === word && name === "fldSimple")
         band.fields.push(attr("instr", word).trim());
       if (path !== "word/document.xml") return;
@@ -156,7 +187,19 @@ export async function importDocx(file: Blob) {
         return;
       }
       const val = attr("val", word);
-      if (name === "pgSz" && parent === "sectPr") {
+      if (name === "hyperlink") {
+        valid(parent === "p" && p);
+        link = links.get(attr("id", office.slice(0, -1)));
+        if (!link) warn("Link sem destino seguro convertido em texto");
+      } else if (name === "numPr" && parent === "pPr" && p) {
+        if (cell) warn("Lista em tabela convertida em texto");
+        else numbering.refs.set(p, { id: "", depth: 0 });
+      } else if (parent === "numPr" && p) {
+        const ref = numbering.refs.get(p);
+        if (ref && name === "numId") ref.id = val;
+        if (ref && name === "ilvl")
+          ref.depth = /^[0-8]$/.test(val) ? Number(val) : -1;
+      } else if (name === "pgSz" && parent === "sectPr") {
         const w = Number(attr("w", word)),
           h = Number(attr("h", word));
         page.landscape = w > h;
@@ -232,8 +275,8 @@ export async function importDocx(file: Blob) {
       ) {
         p.attrs = { ...p.attrs, textAlign: val === "both" ? "justify" : val };
       } else if (name === "r") {
-        valid(parent === "p");
-        marks = [];
+        valid(parent === "p" || parent === "hyperlink");
+        marks = link ? [{ type: "writerLink", attrs: { href: link } }] : [];
       } else if (parent === "rPr" && (name === "sz" || name === "color")) {
         const size = Number(val) / 2;
         if (
@@ -270,9 +313,9 @@ export async function importDocx(file: Blob) {
         valid(p && parent === "r");
         if (attr("type", word) === "page")
           warn("Quebras convertidas em linhas");
-        p.content!.push({ type: "hardBreak" });
+        append({ type: "hardBreak" });
       } else if (name === "tab" && parent === "r" && p)
-        p.content!.push({ type: "text", text: "\t" });
+        append({ type: "text", text: "\t" });
       else if (
         [
           "altChunk",
@@ -283,12 +326,9 @@ export async function importDocx(file: Blob) {
           "subDoc",
           "ins",
           "del",
-          "hyperlink",
         ].includes(name)
       )
-        throw Error(
-          "O DOCX contém imagens, links ou objetos ainda incompatíveis.",
-        );
+        throw Error("O DOCX contém objetos ou alterações incompatíveis.");
       else if (!["document", "pPr", "rPr", "sectPr", "proofErr"].includes(name))
         warn("Propriedades omitidas ou adaptadas");
     });
@@ -301,18 +341,13 @@ export async function importDocx(file: Blob) {
       )
         band.text += s;
       if (path !== "word/document.xml" || stack.at(-1) !== "t" || !s) return;
-      chars += s.length;
-      valid(p && chars <= 4000000);
-      p.content!.push({
-        type: "text",
-        text: s,
-        ...(marks.length ? { marks: [...marks] } : {}),
-      });
+      append({ type: "text", text: s });
     };
     parser.on("text", text);
     parser.on("cdata", text);
     parser.on("closetag", () => {
       const end = stack.pop();
+      if (end === "hyperlink") link = undefined;
       if (end === "p") p = undefined;
       if (end === "tc") cell = undefined;
       if (end === "tr") row = undefined;
@@ -360,7 +395,11 @@ export async function importDocx(file: Blob) {
   }
   return {
     media,
-    data: { type: "doc", attrs: { page }, content },
+    data: {
+      type: "doc",
+      attrs: { page },
+      content: numbering.group(content, warn),
+    },
     warnings: Array.from(
       warnings,
       ([label, count]) => label + " (" + count + ")",

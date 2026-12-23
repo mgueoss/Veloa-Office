@@ -3,12 +3,19 @@
 Use **Abrir DOCX** ou Ctrl+O. O relatório mostra adaptações antes de criar uma cópia. Cancelar não grava nada. O nome da cópia leva um sufixo para evitar confusão com o original. Na exportação, escolha outro destino se quiser preservar um DOCX existente.
 
 - O leitor e o gravador tratam parágrafos, Heading1 a Heading3, Unicode, quebras de linha, quebra antes do parágrafo, negrito, itálico, sublinhado, tachado e alinhamento. Tabelas retangulares simples com primeira linha de cabeçalho e larguras de grade são editáveis. Células mescladas são recusadas.
-- Uma seção A4 ou Carta, orientação, margens arredondadas a milímetros inteiros de 15 a 50, cabeçalho e rodapé curtos. O par de campos simples PAGE e NUMPAGES do Writer retorna como numeração automática. Campos complexos, estilos herdados, fontes, listas, múltiplas seções e cabeçalhos externos podem ser simplificados ou recusados. O exportador interrompe a conversão de listas. A prévia usa larguras proporcionais e avisa quando a coluna superior fica estreita demais.
-- PNG e JPEG em parágrafo próprio preservam bytes, largura e descrição. Objetos, links e controle de alterações não são aceitos. A paginação em outros editores pode mudar. Use PDF para saída fixa.
+- Uma seção A4 ou Carta, orientação, margens arredondadas a milímetros inteiros de 15 a 50, cabeçalho e rodapé curtos. O par de campos simples PAGE e NUMPAGES do Writer retorna como numeração automática. Campos complexos, estilos herdados, fontes, múltiplas seções e cabeçalhos externos podem ser simplificados ou recusados. A prévia usa larguras proporcionais e avisa quando a coluna superior fica estreita demais.
+- PNG e JPEG em parágrafo próprio preservam bytes, largura e descrição. Objetos e controle de alterações não são aceitos. A paginação em outros editores pode mudar. Use PDF para saída fixa.
+
+## R4 C1
+
+- Listas do corpo com numPr explícito, numId e ilvl de 0 a 8, formato decimal ou marcador, start e startOverride. O leitor resolve o arquivo de numeração pela relação da parte principal. Um título ou parágrafo interrompe o bloco visual. A retomada usa o próximo valor do mesmo numId. A exportação gera IDs próprios e inícios explícitos. Depois de editar um bloco anterior, o início de outro bloco permanece fixo. Não há renumeração dinâmica entre blocos separados.
+- Um parágrafo por item, com sublistas. Itens com vários parágrafos são recusados na exportação. Numeração herdada de estilos, níveis órfãos e listas em tabelas podem virar texto com aviso. Marcadores são normalizados. A quebra testada é pageBreakBefore. Quebra de página dentro de um trecho continua convertida em quebra de linha com aviso.
+- HTTP, HTTPS com domínio ASCII e mailto simples, pela política R3. O editor não navega ao clicar. Destino ausente ou inseguro deixa o texto inerte com aviso. Imagens externas são recusadas. A contagem de texto inclui destinos de links expandidos.
+- Reproduza com pnpm test e python3 scripts/check-c1.py. scripts/fixture-c1.py gera tests/c1.docx com python-docx, sem depender do exportador do Writer.
 
 ## Limites
 
-O worker usa ZIP clássico em memória, sem escrita no disco, CRC32 e DecompressionStream. Limites de 25 MiB compactados, 100 MiB expandidos, 2 mil entradas, 300 mil elementos XML, profundidade 64, 4 milhões de unidades UTF-16 de texto e 30 segundos. Diretórios explícitos, comentários e descritores ZIP clássicos são aceitos. ZIP64, criptografia e relações externas são recusados. Alguns DOCX legítimos não abrem. O parser saxes 6.0.0 (ISC) exige XML bem formado e namespaces. O leitor bloqueia DTD e instruções de processamento. Não há processamento de macros nem carregamento de recursos externos. Os testes de entradas malformadas são amostrais.
+O worker usa ZIP clássico em memória, sem escrita no disco, CRC32 e DecompressionStream. Limites de 25 MiB compactados, 100 MiB expandidos, 2 mil entradas, 300 mil elementos XML, profundidade 64, 4 milhões de unidades UTF-16 de texto e 30 segundos. Diretórios explícitos, comentários e descritores ZIP clássicos são aceitos. ZIP64 e criptografia são recusados. A única relação externa admitida é o hyperlink explícito da parte principal. Alguns DOCX legítimos não abrem. O parser saxes 6.0.0 (ISC) exige XML bem formado e namespaces. O leitor bloqueia DTD e instruções de processamento. Não há processamento de macros nem carregamento de recursos externos. Os testes de entradas malformadas são amostrais.
 
 ## Evidências
 
