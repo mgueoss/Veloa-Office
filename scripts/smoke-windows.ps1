@@ -87,6 +87,24 @@ function Invoke-OfficeControl([string]$Name) {
     }
     Start-Sleep -Milliseconds 450
 }
+function Open-OfficeNote {
+    Invoke-OfficeControl 'Notas de teste'
+    # On WebView2 startup Invoke can leave the Home row focused without opening it.
+    # Retry only on the exact Home button, never send text to the editor.
+    Start-Sleep -Seconds 1
+    $button = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+    $row = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$button) |
+        Where-Object { $_.Current.Name -in @('Notas de teste','Documento Notas de teste') } | Select-Object -First 1
+    if ($row) {
+        [void][OfficeWindow]::SetForegroundWindow($window)
+        $row.SetFocus()
+        Start-Sleep -Milliseconds 250
+        if ($row.Current.HasKeyboardFocus -and [OfficeWindow]::GetForegroundWindow() -eq $window) {
+            [System.Windows.Forms.SendKeys]::SendWait(' ')
+        }
+    }
+    [void](Get-OfficeControl 'Título do documento')
+}
 function Send-OfficeKeys([string]$Keys) {
     if ([OfficeWindow]::GetForegroundWindow() -ne $window) {
       [void][OfficeWindow]::SetForegroundWindow($window)
@@ -181,8 +199,7 @@ try {
     node scripts/check-sqlite.mjs "$database" @checks
     if ($LASTEXITCODE) { throw 'Revisão ausente após encerramento forçado' }
     Start-OfficeTest
-    Invoke-OfficeControl 'Notas de teste'
-    [void](Get-OfficeControl 'Título do documento')
+    Open-OfficeNote
     if ($ImageRecovery) {
         [void](Get-OfficeControl 'PixelR4')
         Save-OfficeScreen 'reaberto-com-imagem'
@@ -194,8 +211,7 @@ try {
     Invoke-OfficeControl 'Escuro'
     Invoke-OfficeControl 'Início'
     Save-OfficeScreen 'inicio-escuro'
-    Invoke-OfficeControl 'Notas de teste'
-    [void](Get-OfficeControl 'Título do documento')
+    Open-OfficeNote
     Save-OfficeScreen 'editor-escuro'
     Invoke-OfficeControl 'Voltar'
     Send-OfficeKeys '^o'
