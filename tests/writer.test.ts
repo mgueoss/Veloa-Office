@@ -119,3 +119,47 @@ it("valida a formatação e incorpora a fonte local no PDF", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("C2 PDF direto tem PNG e JPEG no parágrafo", async () => {
+  const { vi } = await import("vitest");
+  const assets = await import("../src/storageImage");
+  const { readFile } = await import("node:fs/promises");
+  const { dimensions } = await import("../src/writer/assets");
+  const { createHash } = await import("node:crypto");
+  const files = unzipSync(new Uint8Array(await readFile("tests/c2.docx")));
+  const media: import("../src/storageImage").Media = new Map();
+  for (const [name, raw] of Object.entries(files))
+    if (name.startsWith("word/media/")) {
+      const bytes = new Uint8Array(raw);
+      media.set(createHash("sha256").update(bytes).digest("hex"), {
+        bytes,
+        ...dimensions(bytes),
+      });
+    }
+  const [a, b] = Array.from(media.keys());
+  const img = (assetId: string) => ({
+    type: "inlineImage",
+    attrs: { assetId, width: 80, alt: "Teste" },
+  });
+  const text = (text: string) => ({ type: "text", text });
+  const mock = vi.spyOn(assets, "resolveImages").mockResolvedValue(media);
+  try {
+    const pdf = await record(
+      "inline.pdf",
+      await renderPdf({
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [text("A "), img(a), text(" B "), img(b), text(" C")],
+          },
+        ],
+      }),
+    );
+    expect(
+      new TextDecoder("latin1").decode(pdf).match(/\/Subtype \/Image/g),
+    ).toHaveLength(2);
+  } finally {
+    mock.mockRestore();
+  }
+});

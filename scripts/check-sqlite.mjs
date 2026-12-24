@@ -21,7 +21,10 @@ try {
   );
   if (process.argv.includes("--image")) {
     const pixel = JSON.parse(readFileSync("tests/pixel.json", "utf8"));
-    const image = content.data.content.find((n) => n.type === "image");
+    const image = content.data.content[0].content.find(
+      (n) => n.type === "inlineImage",
+    );
+    assert.equal(image.attrs.alt, "PixelR4");
     assert.equal(image.attrs.assetId, pixel.id);
     const row = db
       .prepare(
@@ -33,6 +36,7 @@ try {
       pixel.id,
     );
     assert.equal(Buffer.from(row.bytes).toString("base64"), pixel.encoded);
+    console.log("PNG íntegro após interrupção", pixel.id);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM drafts").get().n, 0);
   }
   assert.ok(content.revision > 1);

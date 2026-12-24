@@ -11,7 +11,12 @@ export function Images({ editor: e }: { editor: Editor }) {
   });
   const selected = useEditorState({
     editor: e,
-    selector: ({ editor }) => editor.isActive("image"),
+    selector: ({ editor }) =>
+      editor.isActive("inlineImage")
+        ? "inlineImage"
+        : editor.isActive("image")
+          ? "image"
+          : null,
   });
   const [open, show] = useState(false),
     [file, pick] = useState<File>(),
@@ -26,7 +31,7 @@ export function Images({ editor: e }: { editor: Editor }) {
     wait(true);
     try {
       if (selected)
-        e.chain().focus().updateAttributes("image", { width, alt }).run();
+        e.chain().focus().updateAttributes(selected, { width, alt }).run();
       else if (file) {
         const { id } = await stageImage(file);
         if (e.isDestroyed) return;
@@ -35,7 +40,7 @@ export function Images({ editor: e }: { editor: Editor }) {
             .chain()
             .focus()
             .insertContent({
-              type: "image",
+              type: "inlineImage",
               attrs: { assetId: id, width, alt },
             })
             .run()
@@ -59,7 +64,7 @@ export function Images({ editor: e }: { editor: Editor }) {
         disabled={inside}
         onMouseDown={(ev) => ev.preventDefault()}
         onClick={() => {
-          const a = e.getAttributes("image");
+          const a = e.getAttributes(selected ?? "inlineImage");
           label(a.alt ?? "");
           size(a.width ?? 320);
           pick(undefined);

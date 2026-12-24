@@ -18,6 +18,7 @@ public static class OfficeWindow {
 [void][OfficeWindow]::SetProcessDPIAware()
 $folder = (New-Item -ItemType Directory -Force -Path release/screens).FullName
 function Start-OfficeTest {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
     $script:app = Start-Process -FilePath $Executable -PassThru
     for ($i=0; $i -lt 100; $i++) {
         $app.Refresh()
@@ -27,6 +28,7 @@ function Start-OfficeTest {
     }
     $script:window = $app.MainWindowHandle
     if ($window -eq [IntPtr]::Zero -or !(Test-Path $database)) { throw 'Janela ou SQLite ausente' }
+    Write-Output "Janela e SQLite em $($timer.ElapsedMilliseconds) ms"
     [void][OfficeWindow]::SetForegroundWindow($window)
     $script:root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
     Start-Sleep -Seconds 2
@@ -47,12 +49,22 @@ function Save-OfficeScreen([string]$Name) {
 }
 function Get-OfficeControl([string]$Name) {
     $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$Name)
+    if ($Name -eq "Texto alternativo") {
+        $edit = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit)
+        $condition = [System.Windows.Automation.AndCondition]::new($condition,$edit)
+    }
     if ($Name -in @('Notas de teste','Amostra legado')) {
         $withIcon = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,"Documento $Name")
         $condition = [System.Windows.Automation.OrCondition]::new($condition,$withIcon)
     }
-    for ($i=0;$i -lt 30;$i++) {
+    for ($i=0;$i -lt 60;$i++) {
         $element = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+        # WebView2 appends the localized file selection status to this button's name.
+        if (!$element -and $Name -eq 'Arquivo de imagem') {
+            $buttons = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+            $element = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$buttons) |
+                Where-Object { $_.Current.Name.StartsWith('Arquivo de imagem: ') } | Select-Object -First 1
+        }
         if ($element) { return $element }
         Start-Sleep -Milliseconds 250
     }
@@ -75,6 +87,24 @@ function Invoke-OfficeControl([string]$Name) {
     }
     Start-Sleep -Milliseconds 450
 }
+function Open-OfficeNote {
+    Invoke-OfficeControl 'Notas de teste'
+    # On WebView2 startup Invoke can leave the Home row focused without opening it.
+    # Retry only on the exact Home button, never send text to the editor.
+    Start-Sleep -Seconds 1
+    $button = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+    $row = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$button) |
+        Where-Object { $_.Current.Name -in @('Notas de teste','Documento Notas de teste') } | Select-Object -First 1
+    if ($row) {
+        [void][OfficeWindow]::SetForegroundWindow($window)
+        $row.SetFocus()
+        Start-Sleep -Milliseconds 250
+        if ($row.Current.HasKeyboardFocus -and [OfficeWindow]::GetForegroundWindow() -eq $window) {
+            [System.Windows.Forms.SendKeys]::SendWait(' ')
+        }
+    }
+    [void](Get-OfficeControl 'Título do documento')
+}
 function Send-OfficeKeys([string]$Keys) {
     if ([OfficeWindow]::GetForegroundWindow() -ne $window) {
       [void][OfficeWindow]::SetForegroundWindow($window)
@@ -88,15 +118,19 @@ function Select-OfficeBackup([string]$Path) {
     Invoke-OfficeControl 'Importar backup'
     Set-OfficeDialogPath (Resolve-Path $Path).Path
 }
-function Set-OfficeDialogPath([string]$Path) {
+function Set-OfficeDialogPath([string]$Path, [switch]$WebPicker) {
+    $owners = @($app.Id)
+    if ($WebPicker) {
+        $owners += @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.ParentProcessId -eq $app.Id } | Select-Object -ExpandProperty ProcessId)
+    }
     for ($i=0;$i -lt 75;$i++) {
         $handle = [OfficeWindow]::GetForegroundWindow()
         [uint32]$ownerId = 0
         [void][OfficeWindow]::GetWindowThreadProcessId($handle,[ref]$ownerId)
-        if ($ownerId -eq $app.Id -and $handle -ne $window) { break }
+        if ($ownerId -in $owners -and $handle -ne $window) { break }
         Start-Sleep -Milliseconds 200
     }
-    if ($ownerId -ne $app.Id -or $handle -eq $window) { throw 'O seletor não recebeu o foco' }
+    if ($ownerId -notin $owners -or $handle -eq $window) { throw 'O seletor não recebeu o foco' }
     $picker = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
     if ($picker.Current.ClassName -ne '#32770') { throw "Diálogo inesperado: $($picker.Current.ClassName)" }
     Start-Sleep -Milliseconds 500
@@ -151,8 +185,11 @@ try {
         $png = Join-Path $env:RUNNER_TEMP 'writer-fixture.png'
         [IO.File]::WriteAllBytes($png, [Convert]::FromBase64String($pixel.encoded))
         Invoke-OfficeControl 'Imagem'
-        Invoke-OfficeControl 'Arquivo de imagem'
-        Set-OfficeDialogPath $png
+        (Get-OfficeControl 'Arquivo de imagem').SetFocus()
+        Send-OfficeKeys '{ENTER}'
+        Set-OfficeDialogPath $png -WebPicker
+        (Get-OfficeControl 'Texto alternativo').SetFocus()
+        Send-OfficeKeys 'PixelR4'
         Invoke-OfficeControl 'Aplicar'
         [void](Get-OfficeControl 'Salvo neste dispositivo')
         $checks += '--image'
@@ -162,16 +199,19 @@ try {
     node scripts/check-sqlite.mjs "$database" @checks
     if ($LASTEXITCODE) { throw 'Revisão ausente após encerramento forçado' }
     Start-OfficeTest
-    Invoke-OfficeControl 'Notas de teste'
-    [void](Get-OfficeControl 'Título do documento')
-    if ($ImageRecovery) { Save-OfficeScreen 'reaberto-com-imagem' }
+    Open-OfficeNote
+    if ($ImageRecovery) {
+        [void](Get-OfficeControl 'PixelR4')
+        Save-OfficeScreen 'reaberto-com-imagem'
+        $app.Refresh()
+        Write-Output "Reabertura com PNG. Working set do processo principal $($app.WorkingSet64) bytes. CPU $($app.TotalProcessorTime.TotalMilliseconds) ms."
+    }
     Invoke-OfficeControl 'Voltar'
     Invoke-OfficeControl 'Preferências'
     Invoke-OfficeControl 'Escuro'
     Invoke-OfficeControl 'Início'
     Save-OfficeScreen 'inicio-escuro'
-    Invoke-OfficeControl 'Notas de teste'
-    [void](Get-OfficeControl 'Título do documento')
+    Open-OfficeNote
     Save-OfficeScreen 'editor-escuro'
     Invoke-OfficeControl 'Voltar'
     Send-OfficeKeys '^o'

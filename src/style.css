@@ -1101,3 +1101,8 @@ form select,
 .page-form input[type="color"] {
   height: 38px;
 }
+.tiptap :is(p, h1, h2, h3) img {
+  display: inline-block;
+  vertical-align: baseline;
+  margin: 0;
+}

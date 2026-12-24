@@ -1,3 +1,4 @@
+import { ids } from "./writer/assets";
 import { Setup, Preview } from "./writer/Pages";
 import OpenDocx from "./writer/OpenDocx";
 import { useEffect, useRef, useState } from "react";
@@ -109,7 +110,7 @@ export default function Writer({
             "li",
             "br",
           ],
-          ALLOWED_ATTR: [],
+          ALLOWED_ATTR: ["data-veloa"],
         }),
       attributes: {
         "aria-label": "Conteúdo do documento",
@@ -295,7 +296,7 @@ export default function Writer({
   async function output(html: boolean) {
     if (!editor) return;
     if (
-      editor.getJSON().content?.some((n) => n.type === "image") &&
+      ids(editor.getJSON()).length &&
       !confirm("Este formato omite as imagens. Continuar?")
     )
       return;
@@ -328,6 +329,7 @@ export default function Writer({
             "li",
             "br",
           ],
+          ALLOW_DATA_ATTR: false,
           ALLOWED_ATTR: ["style", "start", "type"],
         }) +
         "</body></html>"
@@ -508,8 +510,8 @@ export default function Writer({
               </button>
             </fieldset>
             <p>
-              O DOCX não preserva fonte, destaque, espaçamento, recuo nem
-              destinos de links. O backup mantém esses dados.
+              O DOCX usa a paleta de destaque do Word. Fontes ausentes no
+              destino podem ser substituídas. Guarde um backup.
             </p>
             <p role="status">{exportMessage}</p>
           </Modal>

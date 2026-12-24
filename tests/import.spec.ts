@@ -115,7 +115,7 @@ test("imagem local, edição, backup, restauração e DOCX", async ({
   });
   await p.getByLabel("Texto alternativo").fill("Amostra");
   await button("Aplicar").click();
-  const img = p.locator(".tiptap img");
+  const img = p.locator(".tiptap").getByRole("img", { name: "Amostra" });
   await img.click();
   await button("Imagem").click();
   await p.getByLabel("Largura em pixels").fill("180");
@@ -176,4 +176,96 @@ test("tamanho e cor persistem no documento e na prévia", async ({
   await expect(
     p.locator(".sheet text").filter({ hasText: "Estilo" }),
   ).toHaveAttribute("font-size", "24");
+});
+
+test("C1 listas e links editáveis sem rede", async ({ page: p, context }) => {
+  await p.goto("./");
+  await p.getByText("Disponível offline").waitFor({ timeout: 10000 });
+  await context.setOffline(true);
+  const requests: string[] = [];
+  p.on("request", (r) => {
+    if (r.url().includes("example.org")) requests.push(r.url());
+  });
+  const picker = p.getByLabel("Selecionar DOCX");
+  await picker.setInputFiles("tests/c1.docx");
+  await expect(p.getByText(/Link sem destino seguro/)).toBeVisible();
+  await p.getByText("Cancelar").click();
+  await expect(p.getByText("Nenhum arquivo recente")).toBeVisible();
+  await picker.setInputFiles("tests/c1.docx");
+  await p.getByText("Importar cópia").click();
+  const e = p.locator(".tiptap");
+  await expect(e.locator("ol").first()).toHaveAttribute("start", "4");
+  await expect(e.locator("ol ul")).toHaveText("Detalhe");
+  await expect(e.locator(".writer-link")).toHaveCount(2);
+  await e.getByText("Site", { exact: true }).click();
+  await e.getByText("Cinco", { exact: true }).click();
+  await p.keyboard.press("End");
+  await p.keyboard.press("Enter");
+  await p.keyboard.type("Novo");
+  await p.keyboard.press("Tab");
+  await expect(e.locator("ol ol")).toHaveText("Novo");
+  await expect(p.getByText("Salvo neste dispositivo")).toBeVisible();
+  await p.keyboard.press("Shift+Tab");
+  await expect(e.locator("ol ol")).toHaveCount(0);
+  await p.keyboard.press("Control+z");
+  await expect(e.locator("ol ol")).toHaveCount(1);
+  await p.keyboard.press("Control+y");
+  await expect(e.locator("ol ol")).toHaveCount(0);
+  await expect(p.getByText("Salvo neste dispositivo")).toBeVisible();
+  await p.reload();
+  await expect(e.locator("ol").first()).toContainText("Novo");
+  await expect(e.locator("ol").nth(1)).toHaveAttribute("start", "6");
+  await expect(e.locator(".writer-link").first()).toHaveAttribute(
+    "title",
+    "https://example.org/a?x=1&y=2",
+  );
+  await p.getByLabel("Imprimir ou salvar como PDF").click();
+  await expect(p.locator(".sheet")).toHaveCount(2);
+  await expect(p.locator(".sheet").last()).toContainText("Seis");
+  expect(requests).toEqual([]);
+});
+
+test("C2 parágrafo misto e DOCX offline", async ({ page: p, context }) => {
+  await p.goto("./");
+  await p.getByText("Disponível offline").waitFor({ timeout: 10000 });
+  await context.setOffline(true);
+  const open = async (path: string) => {
+    await p.getByLabel("Selecionar DOCX").setInputFiles(path);
+    await expect(p.getByText("Importar cópia")).toBeVisible();
+    await p.getByText("Importar cópia").click();
+  };
+  await open("tests/c2.docx");
+  const first = p.locator(".tiptap > p").first(),
+    imgs = first.locator("img:not(.ProseMirror-separator)");
+  await expect(imgs).toHaveCount(2);
+  await expect(first).toHaveCSS("margin-left", "24px");
+  await expect(first.locator("strong")).toHaveCSS("color", "rgb(80, 48, 172)");
+  await p.reload();
+  await expect(imgs.last()).toHaveAttribute("alt", "Exemplo & JPEG");
+  await p.getByLabel("Exportar", { exact: true }).click();
+  const d = p.waitForEvent("download");
+  await p.getByText("Documento Word (.docx)").click();
+  await (await d).saveAs("test-results/c2-out.docx");
+  await open("test-results/c2-out.docx");
+  await expect(p.getByLabel("Título do documento")).toHaveValue(
+    "c2-out (cópia)",
+  );
+  await expect(first).toHaveText(" Ação A  B  C ");
+  await expect(first.locator("strong")).toHaveCSS("color", "rgb(80, 48, 172)");
+  await expect(imgs).toHaveCount(2);
+  await p.getByLabel("Imprimir ou salvar como PDF").click();
+  await expect(p.locator(".sheet image")).toHaveCount(2);
+  const positions = await p
+    .locator(".sheet image")
+    .evaluateAll((items) => items.map((n) => n.getBoundingClientRect().x));
+  expect(positions[1] - positions[0]).toBeGreaterThan(80);
+  await p.screenshot({ path: "test-results/c2-preview.png" });
+  await p.getByText("Voltar à edição").click();
+  await imgs.first().click();
+  await p.keyboard.press("Control+c");
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("Control+v");
+  await expect(imgs).toHaveCount(3);
+  await p.keyboard.press("Control+z");
+  await expect(imgs).toHaveCount(2);
 });

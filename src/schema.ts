@@ -17,6 +17,83 @@ const typography = z.strictObject({
   size: z.int().min(6).max(96),
   color: z.string().regex(/^#[a-f0-9]{6}$/),
 });
+const clipboardKey = crypto.randomUUID();
+const imageAttrs = z.strictObject({
+  assetId: z.string().regex(/^[a-f0-9]{64}$/),
+  width: z.int().min(1).max(2000),
+  alt: z.string().max(512),
+});
+function imageNode(inline: boolean) {
+  return Node.create({
+    name: inline ? "inlineImage" : "image",
+    inline,
+    group: inline ? "inline" : "block",
+    atom: true,
+    draggable: false,
+    addAttributes() {
+      return {
+        assetId: { default: null },
+        width: { default: 320 },
+        alt: { default: "" },
+      };
+    },
+    parseHTML() {
+      if (!inline) return [];
+      return [
+        {
+          tag: "span[data-veloa]",
+          getAttrs: (element) => {
+            const token = element.getAttribute("data-veloa") ?? "";
+            if (!token.startsWith(clipboardKey)) return false;
+            try {
+              return imageAttrs.parse(
+                JSON.parse(token.slice(clipboardKey.length)),
+              );
+            } catch {
+              return false;
+            }
+          },
+        },
+      ];
+    },
+    renderHTML({ node }) {
+      if (inline)
+        return [
+          "span",
+          { "data-veloa": clipboardKey + JSON.stringify(node.attrs) },
+          node.attrs.alt || "[Imagem]",
+        ];
+      return ["p", {}, node.attrs.alt || "[Imagem]"];
+    },
+    addNodeView() {
+      return ({ node }) => {
+        const dom = document.createElement("img");
+        dom.alt = node.attrs.alt;
+        dom.width = node.attrs.width;
+        let dead = false,
+          url = "";
+        import("./storageImage")
+          .then((m) => m.readImage(node.attrs.assetId))
+          .then((blob) => {
+            if (!dead) {
+              url = URL.createObjectURL(blob);
+              dom.src = url;
+            }
+          })
+          .catch(() => {
+            dom.alt = "Imagem indisponível";
+          });
+        return {
+          dom,
+          destroy() {
+            dead = true;
+            if (url) URL.revokeObjectURL(url);
+          },
+        };
+      };
+    },
+  });
+}
 export const extensions = [
   Mark.create({
     name: "typography",
@@ -61,49 +138,8 @@ export const extensions = [
       return ["span", { class: "writer-link", title: href }, 0];
     },
   }),
-  Node.create({
-    name: "image",
-    group: "block",
-    atom: true,
-    draggable: false,
-    addAttributes() {
-      return {
-        assetId: { default: null },
-        width: { default: 320 },
-        alt: { default: "" },
-      };
-    },
-    renderHTML({ node }) {
-      return ["p", {}, node.attrs.alt || "[Imagem]"];
-    },
-    addNodeView() {
-      return ({ node }) => {
-        const dom = document.createElement("img");
-        dom.alt = node.attrs.alt;
-        dom.width = node.attrs.width;
-        let dead = false,
-          url = "";
-        import("./storageImage")
-          .then((m) => m.readImage(node.attrs.assetId))
-          .then((blob) => {
-            if (!dead) {
-              url = URL.createObjectURL(blob);
-              dom.src = url;
-            }
-          })
-          .catch(() => {
-            dom.alt = "Imagem indisponível";
-          });
-        return {
-          dom,
-          destroy() {
-            dead = true;
-            if (url) URL.revokeObjectURL(url);
-          },
-        };
-      };
-    },
-  }),
+  imageNode(false),
+  imageNode(true),
   Extension.create({
     name: "writerPage",
     addGlobalAttributes() {
@@ -175,6 +211,7 @@ const node = z.strictObject({
   type: z.enum([
     "doc",
     "image",
+    "inlineImage",
     "paragraph",
     "heading",
     "orderedList",
@@ -231,13 +268,13 @@ export function checkDoc(data: JSONContent) {
       )
         throw Error("Tabela irregular ou muito grande.");
     }
-    if (n.type === "image") {
-      if (depth !== 1 || n.content || n.marks) throw Error("Imagem inválida.");
-      z.strictObject({
-        assetId: z.string().regex(/^[a-f0-9]{64}$/),
-        width: z.int().min(1).max(2000),
-        alt: z.string().max(512),
-      }).parse(n.attrs);
+    if (n.type === "image" || n.type === "inlineImage") {
+      if (
+        (n.type === "image" ? depth !== 1 || n.marks : depth < 2) ||
+        n.content
+      )
+        throw Error("Imagem inválida.");
+      imageAttrs.parse(n.attrs);
     } else if (n.type === "tableCell" || n.type === "tableHeader")
       cell.parse(n.attrs);
     else if (n.type === "heading") heading.parse(n.attrs);

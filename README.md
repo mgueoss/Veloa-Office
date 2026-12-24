@@ -1,6 +1,6 @@
 # Veloa Office 0.2.0 · Writer em desenvolvimento
 
-O [checkpoint do Writer](docs/releases/v0.2.0/RELATORIO.md) inclui importação e exportação [DOCX](docs/releases/v0.2.0/COMPATIBILIDADE-DOCX.md), tabelas, edição contínua, prévia paginada e PDF direto no Windows. Leia o [guia de migração](docs/releases/v0.2.0/MIGRACAO.md) antes de abrir uma base anterior.
+O [checkpoint do Writer](docs/releases/v0.2.0/RELATORIO.md) inclui importação e exportação [DOCX](docs/releases/v0.2.0/COMPATIBILIDADE-DOCX.md), listas aninhadas, links seguros, formatação e imagens inline na R4, tabelas, edição contínua, prévia paginada e PDF direto no Windows. Leia o [guia de migração](docs/releases/v0.2.0/MIGRACAO.md) antes de abrir uma base anterior.
 
 ## Base Native 0.1.1
 

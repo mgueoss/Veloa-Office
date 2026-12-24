@@ -1,12 +1,13 @@
 import type { JSONContent } from "@tiptap/core";
 export function ids(data: JSONContent) {
-  return [
-    ...new Set(
-      data.content
-        ?.filter((n) => n.type === "image")
-        .map((n) => String(n.attrs?.assetId)),
-    ),
-  ];
+  const result = new Set<string>();
+  function visit(n: JSONContent) {
+    if (n.type === "image" || n.type === "inlineImage")
+      result.add(String(n.attrs?.assetId));
+    n.content?.forEach(visit);
+  }
+  visit(data);
+  return [...result];
 }
 export function encode(bytes: Uint8Array) {
   let result = "";

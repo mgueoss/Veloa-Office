@@ -44,76 +44,92 @@ function widths(row: JSONContent) {
   const sum = values.reduce((a, b) => a + b, 0);
   return values.map((v) => (v / sum) * 100 + "%");
 }
-function block(node: JSONContent): Content {
-  const children = node.content ?? [];
-  switch (node.type) {
-    case "orderedList":
-      return { ol: children.map(block), start: node.attrs?.start ?? 1 };
-    case "bulletList":
-      return { ul: children.map(block) };
-    case "listItem":
-      return { stack: children.map(block) };
-    case "table":
-      return {
-        table: {
-          headerRows: children[0]?.content?.[0]?.type === "tableHeader" ? 1 : 0,
-          dontBreakRows: false,
-          widths: widths(children[0]),
-          body: children.map((row) =>
-            (row.content ?? []).map((cell) => ({
-              stack: (cell.content ?? []).map(block),
-            })),
-          ),
-        },
-      };
-    case "paragraph":
-    case "heading": {
-      const spacing = node.attrs?.spacing;
-      const level = Number(node.attrs?.level ?? 0);
-      return {
-        text: children.length
-          ? children.map((run) => {
-              const style = run.marks?.find(
-                (m) => m.type === "typography",
-              )?.attrs;
-              const marks = new Set(run.marks?.map((mark) => mark.type));
-              return {
-                ...(style
-                  ? {
-                      fontSize: style.size,
-                      color: style.color,
-                      font: style.family ?? "Roboto",
-                      background: style.highlight ?? undefined,
-                    }
-                  : {}),
-                link: run.marks?.find((m) => m.type === "writerLink")?.attrs
-                  ?.href,
-                text: run.type === "hardBreak" ? "\n" : (run.text ?? ""),
-                bold: level > 0 || marks.has("bold"),
-                italics: marks.has("italic"),
-                decoration: [
-                  ...(marks.has("underline") || marks.has("writerLink")
-                    ? ["underline" as const]
-                    : []),
-                  ...(marks.has("strike") ? ["lineThrough" as const] : []),
-                ],
-              };
-            })
-          : " ",
-        pageBreak: node.attrs?.breakBefore ? "before" : undefined,
-        alignment: (node.attrs?.textAlign ?? "left") as Alignment,
-        fontSize: [11, 22, 17, 14][level],
-        ...(spacing
-          ? { lineHeight: spacing.line / 100, lineHeightMode: "css" as const }
-          : {}),
-        margin: spacing
-          ? [spacing.indent, spacing.before, 0, spacing.after]
-          : [0, 0, 0, 7],
-      };
+type Picture = { id: string; width: number; height: number };
+function blocks(picture: (n: JSONContent) => Picture) {
+  return function block(node: JSONContent): Content {
+    const children = node.content ?? [];
+    switch (node.type) {
+      case "orderedList":
+        return { ol: children.map(block), start: node.attrs?.start ?? 1 };
+      case "bulletList":
+        return { ul: children.map(block) };
+      case "listItem":
+        return { stack: children.map(block) };
+      case "table":
+        return {
+          table: {
+            headerRows:
+              children[0]?.content?.[0]?.type === "tableHeader" ? 1 : 0,
+            dontBreakRows: false,
+            widths: widths(children[0]),
+            body: children.map((row) =>
+              (row.content ?? []).map((cell) => ({
+                stack: (cell.content ?? []).map(block),
+              })),
+            ),
+          },
+        };
+      case "paragraph":
+      case "heading": {
+        const spacing = node.attrs?.spacing;
+        const level = Number(node.attrs?.level ?? 0);
+        return {
+          text: children.length
+            ? children.map((run) => {
+                if (run.type === "inlineImage") {
+                  const box = picture(run);
+                  // Reserve one indivisible advance in the real line layout.
+                  return {
+                    text: "\u200b",
+                    characterSpacing: box.width,
+                    fontSize: box.height,
+                    lineHeight: 1.25,
+                    lineHeightMode: "css" as const,
+                    box,
+                  };
+                }
+                const style = run.marks?.find(
+                  (m) => m.type === "typography",
+                )?.attrs;
+                const marks = new Set(run.marks?.map((mark) => mark.type));
+                return {
+                  ...(style
+                    ? {
+                        fontSize: style.size,
+                        color: style.color,
+                        font: style.family ?? "Roboto",
+                        background: style.highlight ?? undefined,
+                      }
+                    : {}),
+                  link: run.marks?.find((m) => m.type === "writerLink")?.attrs
+                    ?.href,
+                  text: run.type === "hardBreak" ? "\n" : (run.text ?? ""),
+                  bold: level > 0 || marks.has("bold"),
+                  italics: marks.has("italic"),
+                  decoration: [
+                    ...(marks.has("underline") || marks.has("writerLink")
+                      ? ["underline" as const]
+                      : []),
+                    ...(marks.has("strike") ? ["lineThrough" as const] : []),
+                  ],
+                };
+              })
+            : " ",
+          pageBreak: node.attrs?.breakBefore ? "before" : undefined,
+          alignment: (node.attrs?.textAlign ?? "left") as Alignment,
+          fontSize: [11, 22, 17, 14][level],
+          ...(spacing
+            ? { lineHeight: spacing.line / 100, lineHeightMode: "css" as const }
+            : {}),
+          margin: spacing
+            ? [spacing.indent, spacing.before, 0, spacing.after]
+            : [0, 0, 0, 7],
+        };
+      }
+      default:
+        throw Error("Elemento incompatível com a exportação PDF.");
     }
-    default:
-      throw Error("Elemento incompatível com a exportação PDF.");
-  }
+  };
 }
 const pt = (mm: number) => (mm * 72) / 25.4;
 async function compose(
@@ -136,43 +152,94 @@ async function compose(
   const images: Record<string, string> = {};
   for (const [id, m] of media)
     images[id] = "data:" + m.mime + ";base64," + encode(m.bytes);
-  const output = pdf.createPdf({
-    images,
-    pageSize: paper ?? p.paper,
-    pageOrientation: (landscape ?? p.landscape) ? "landscape" : "portrait",
-    pageMargins: [pt(p.left), pt(p.top), pt(p.right), pt(p.bottom)],
-    defaultStyle: { lineHeight: 1.2 },
-    content: (doc.content ?? []).map((n): Content => {
-      if (n.type === "table") {
-        const cols = n.content?.[0]?.content ?? [];
-        const weights = cols.map((c) => Number(c.attrs?.colwidth?.[0] ?? 120));
-        const sum = weights.reduce((a, b) => a + b, 0);
-        if (weights.some((x) => (x * w) / sum < 24))
-          throw Error(
-            "Coluna estreita demais. Ajuste a largura ou use paisagem.",
-          );
-      }
-      if (n.type !== "image") return block(n);
-      return {
-        image: n.attrs!.assetId,
-        fit: [Math.min(w, n.attrs!.width * 0.75), h - 2],
-      };
-    }),
-    header: {
-      text: p.header,
-      alignment: "center",
-      fontSize: 9,
-      margin: [12, pt(p.top) / 2 - 6, 12, 0],
-    },
-    footer: (page, total) => ({
-      text: [p.footer, p.numbered ? page + " / " + total : ""]
-        .filter(Boolean)
-        .join("   "),
-      alignment: "center",
-      fontSize: 9,
-      margin: [12, pt(p.bottom) / 2 - 6, 12, 0],
-    }),
+  let expected = 0;
+  const block = blocks((n) => {
+    const id = n.attrs!.assetId;
+    const img = media.get(id);
+    if (!img) throw Error("Imagem ausente.");
+    const width = Math.min(
+      n.attrs!.width * 0.75,
+      w - 2,
+      ((h - 12) * 0.75 * img.width) / img.height,
+    );
+    expected++;
+    return { id, width, height: (width * img.height) / img.width };
   });
+  const content = (doc.content ?? []).map((n): Content => {
+    if (n.type === "table") {
+      const cols = n.content?.[0]?.content ?? [];
+      const weights = cols.map((c) => Number(c.attrs?.colwidth?.[0] ?? 120));
+      const sum = weights.reduce((a, b) => a + b, 0);
+      if (weights.some((x) => (x * w) / sum < 24))
+        throw Error(
+          "Coluna estreita demais. Ajuste a largura ou use paisagem.",
+        );
+    }
+    if (n.type !== "image") return block(n);
+    return {
+      image: n.attrs!.assetId,
+      fit: [Math.min(w, n.attrs!.width * 0.75), h - 2],
+    };
+  });
+  const output = pdf.createPdf(
+    {
+      images,
+      pageSize: paper ?? p.paper,
+      pageOrientation: (landscape ?? p.landscape) ? "landscape" : "portrait",
+      pageMargins: [pt(p.left), pt(p.top), pt(p.right), pt(p.bottom)],
+      defaultStyle: { lineHeight: 1.2 },
+      content,
+      header: {
+        text: p.header,
+        alignment: "center",
+        fontSize: 9,
+        margin: [12, pt(p.top) / 2 - 6, 12, 0],
+      },
+      footer: (page, total) => ({
+        text: [p.footer, p.numbered ? page + " / " + total : ""]
+          .filter(Boolean)
+          .join("   "),
+        alignment: "center",
+        fontSize: 9,
+        margin: [12, pt(p.bottom) / 2 - 6, 12, 0],
+      }),
+    },
+    { bufferPages: expected > 0 },
+  );
+  if (expected) {
+    const stream = (await output.getStream()) as unknown as {
+      _pdfMakePages: Sheet[];
+      switchToPage: (i: number) => void;
+      provideImage: (id: string) => unknown;
+      image: (
+        src: unknown,
+        x: number,
+        y: number,
+        options: { width: number; height: number },
+      ) => void;
+    };
+    // Draw from the same resolved line positions consumed by the SVG preview.
+    for (const [i, page] of stream._pdfMakePages.entries()) {
+      stream.switchToPage(i);
+      for (const entry of page.items) {
+        if (entry.type !== "line") continue;
+        const line = entry.item;
+        for (const t of line.inlines) {
+          if (!t.box) continue;
+          const { id, width, height } = t.box,
+            x = line.x + t.x,
+            y = line.y + line.getAscenderHeight() - height;
+          stream.image(stream.provideImage(id), x, y, { width, height });
+          page.items.push({
+            type: "image",
+            item: { image: id, x, y, _width: width, _height: height },
+          });
+          expected--;
+        }
+      }
+    }
+    if (expected !== 0) throw Error("Plano de imagens incompatível.");
+  }
   return { output, images };
 }
 export async function renderPdf(
@@ -184,6 +251,7 @@ export async function renderPdf(
 }
 // Adaptador do plano interno de pdfmake 0.3.16. Falhar explicitamente se a API mudar.
 type Inline = {
+  box?: Picture;
   x: number;
   text: string;
   width: number;
