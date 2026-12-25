@@ -136,21 +136,19 @@ export default function Writer({
   }, [editor]);
   useEffect(() => {
     if (!editor) return;
-    if (!native) {
-      const print = (event: KeyboardEvent) => {
-        if (
-          (event.ctrlKey || event.metaKey) &&
-          event.key === "p" &&
-          !document.querySelector("dialog[open]")
-        ) {
-          event.preventDefault();
-          if (document.querySelector(".preview .sheet")) window.print();
-          else view(true);
-        }
-      };
-      window.addEventListener("keydown", print);
-      return () => window.removeEventListener("keydown", print);
-    }
+    const print = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "p")
+        return;
+      event.preventDefault();
+      if (event.repeat || document.querySelector("dialog[open]")) return;
+      if (!preview) view(true);
+      else if (document.querySelector(".preview .sheet")) window.print();
+    };
+    window.addEventListener("keydown", print, true);
+    return () => window.removeEventListener("keydown", print, true);
+  }, [editor, preview]);
+  useEffect(() => {
+    if (!editor || !native) return;
     if (recovered) queue.changed();
     let draftTimer: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
@@ -169,12 +167,8 @@ export default function Writer({
     const key = async (e: KeyboardEvent) => {
       if (!e.ctrlKey || document.querySelector("dialog[open]")) return;
       const k = e.key.toLowerCase();
-      if (!["s", "n", "k", "p"].includes(k)) return;
+      if (!["s", "n", "k"].includes(k)) return;
       e.preventDefault();
-      if (k === "p") {
-        view(true);
-        return;
-      }
       if (!(await queue.flush())) return;
       if (k === "n") {
         try {
@@ -303,7 +297,7 @@ export default function Writer({
     const escaped = document.createElement("span");
     escaped.textContent = name();
     const content = html
-      ? '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>' +
+      ? `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>` +
         escaped.innerHTML +
         "</title><body>" +
         DOMPurify.sanitize(editor.getHTML(), {
@@ -359,7 +353,17 @@ export default function Writer({
     <>
       {" "}
       {setup && <Setup editor={editor} close={() => configure(false)} />}{" "}
-      {preview && <Preview editor={editor} close={() => view(false)} />}{" "}
+      {preview && (
+        <Preview
+          editor={editor}
+          close={() => {
+            view(false);
+            requestAnimationFrame(() => {
+              if (!editor.isDestroyed) editor.view.focus();
+            });
+          }}
+        />
+      )}{" "}
       <div
         className="writer"
         inert={preview}
@@ -485,12 +489,10 @@ export default function Writer({
                 <FileText />
                 Documento Word (.docx)
               </button>
-              {native && (
-                <button onClick={() => exportWriter(true)}>
-                  <Download />
-                  PDF com texto selecionável (.pdf)
-                </button>
-              )}
+              <button onClick={() => exportWriter(true)}>
+                <Download />
+                PDF com texto selecionável (.pdf)
+              </button>
               <button onClick={() => output(false)}>
                 <FileText />
                 Texto simples (.txt)

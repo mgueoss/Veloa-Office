@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { cacheFor } from "./previewCache";
+import { memo, useState, useEffect } from "react";
 import type { Editor } from "@tiptap/core";
 import { Modal } from "../ui";
 import { getPage, pageSchema } from "./page";
@@ -101,7 +102,7 @@ export function Setup({
     </Modal>
   );
 }
-function Paper({ sheet }: { sheet: Sheet }) {
+const Paper = memo(function Paper({ sheet }: { sheet: Sheet }) {
   const { width, height } = sheet.pageSize;
   return (
     <svg
@@ -146,30 +147,40 @@ function Paper({ sheet }: { sheet: Sheet }) {
         const line = entry.item;
         return (
           <g key={index}>
-            {line.inlines.map(
-              (t, i) =>
-                t.background && (
-                  <rect
-                    key={i}
-                    x={line.x + t.x - (t.justifyShift ?? 0)}
-                    y={
-                      t.baseline === undefined
-                        ? line.y
-                        : line.y +
-                          line.getAscenderHeight() -
-                          (t.font.ascender * t.fontSize) / 1000
-                    }
-                    width={t.width + (t.justifyShift ?? 0)}
-                    height={t.naturalHeight ?? line.getHeight()}
-                    fill={t.background}
-                  />
-                ),
-            )}
+            {line.inlines.map((t, i) => {
+              if (!t.background) return null;
+              // PDFMake trims leading whitespace before painting its background.
+              const start = t.x - (t.justifyShift ?? 0);
+              const x = line.leadingCut
+                ? Math.max(
+                    start,
+                    Math.min(0, line.inlines[0].leadingIndent ?? 0),
+                  )
+                : start;
+              const width = t.x + t.width - x;
+              if (width <= 0) return null;
+              return (
+                <rect
+                  key={i}
+                  x={line.x + x}
+                  y={
+                    t.baseline === undefined
+                      ? line.y
+                      : line.y +
+                        line.ascender -
+                        (t.ascender * t.fontSize) / 1000
+                  }
+                  width={width}
+                  height={t.naturalHeight ?? line.height}
+                  fill={t.background}
+                />
+              );
+            })}
             {line.inlines.map((t, i) => (
               <text
                 key={i}
                 x={line.x + t.x}
-                y={line.y + line.getAscenderHeight()}
+                y={line.y + line.ascender}
                 fill={t.color}
                 fontFamily={t.family}
                 fontSize={t.fontSize}
@@ -188,7 +199,7 @@ function Paper({ sheet }: { sheet: Sheet }) {
       })}
     </svg>
   );
-}
+});
 export function Preview({
   editor,
   close,
@@ -197,21 +208,45 @@ export function Preview({
   close: () => void;
 }) {
   const [pages, set] = useState<Sheet[]>(),
-    [error, fail] = useState(false),
+    [error, fail] = useState(""),
     [zoom, scale] = useState(100);
   useEffect(() => {
     let live = true;
     async function run() {
+      const revision = editor.state.doc;
+      const cache = cacheFor(editor);
+      const hit = cache.get(revision);
+      if (hit) {
+        set(hit);
+        return;
+      }
       const doc = editor.getJSON();
       checkDoc(doc);
       const engine = await import("./pdf");
       if (live) {
-        const sheets = await engine.paginate(doc);
-        if (live) set(sheets);
+        try {
+          const sheets = await engine.paginate(doc);
+          if (live && !editor.isDestroyed && editor.state.doc === revision) {
+            cache.save(revision, sheets);
+            set(sheets);
+          }
+        } catch (e) {
+          if (!(e instanceof engine.LayoutError)) throw e;
+          if (live) fail(e.message);
+        }
       }
     }
-    run().catch(() => fail(true));
+    const changed = () => {
+      live = false;
+      set(undefined);
+      fail("Documento alterado. Reabra a prévia.");
+    };
+    editor.on("update", changed);
+    run().catch(() => {
+      if (live) fail("Não foi possível paginar este documento.");
+    });
     return () => {
+      editor.off("update", changed);
       live = false;
     };
   }, [editor]);
@@ -255,11 +290,7 @@ export function Preview({
       )}
       <div className="sheets" style={{ zoom: zoom / 100 }}>
         {pages?.map((sheet, i) => <Paper key={i} sheet={sheet} />) ?? (
-          <p role="status">
-            {error
-              ? "Não foi possível paginar este documento."
-              : "Preparando páginas…"}
-          </p>
+          <p role="status">{error || "Preparando páginas…"}</p>
         )}
       </div>
     </div>

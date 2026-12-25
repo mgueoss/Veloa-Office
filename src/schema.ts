@@ -66,28 +66,28 @@ function imageNode(inline: boolean) {
       return ["p", {}, node.attrs.alt || "[Imagem]"];
     },
     addNodeView() {
-      return ({ node }) => {
+      return ({ node, editor }) => {
         const dom = document.createElement("img");
         dom.alt = node.attrs.alt;
         dom.width = node.attrs.width;
-        let dead = false,
-          url = "";
+        let dead = false;
+        let release: (() => void) | undefined;
         import("./storageImage")
-          .then((m) => m.readImage(node.attrs.assetId))
-          .then((blob) => {
-            if (!dead) {
-              url = URL.createObjectURL(blob);
-              dom.src = url;
-            }
+          .then(async (m) => {
+            if (dead) return;
+            const lease = m.acquireImage(editor, node.attrs.assetId);
+            release = lease.release;
+            const url = await lease.ready;
+            if (!dead) dom.src = url;
           })
           .catch(() => {
-            dom.alt = "Imagem indisponível";
+            if (!dead) dom.alt = "Imagem indisponível";
           });
         return {
           dom,
           destroy() {
             dead = true;
-            if (url) URL.revokeObjectURL(url);
+            release?.();
           },
         };
       };

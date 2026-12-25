@@ -13,7 +13,7 @@ export async function stageImage(file: File) {
   else await db.assets.put(bytes, info.id);
   return info;
 }
-export async function readImage(id: string) {
+async function checkedImage(id: string) {
   const bytes = native
     ? Uint8Array.from(
         atob(
@@ -26,11 +26,45 @@ export async function readImage(id: string) {
       )
     : await db.assets.get(id);
   if (!bytes) throw Error("Imagem ausente.");
-  const { mime } = await inspect(bytes, id);
-  return new Blob([bytes], { type: mime });
+  return { bytes, ...(await inspect(bytes, id)) };
+}
+
+type Entry = { refs: number; ready: Promise<string> };
+const images = new WeakMap<object, Map<string, Entry>>();
+export function acquireImage(editor: object, id: string) {
+  const pool = images.get(editor) ?? new Map<string, Entry>();
+  images.set(editor, pool);
+  let entry = pool.get(id);
+  if (!entry) {
+    const ready = checkedImage(id).then(({ bytes, mime }) =>
+      URL.createObjectURL(new Blob([bytes], { type: mime })),
+    );
+    entry = { refs: 0, ready };
+    pool.set(id, entry);
+    ready.catch(() => {
+      if (pool.get(id) === entry) pool.delete(id);
+    });
+  }
+  const current = entry;
+  current.refs++;
+  let released = false;
+  return {
+    ready: current.ready,
+    release() {
+      if (released) return;
+      released = true;
+      if (--current.refs === 0) {
+        if (pool.get(id) === current) pool.delete(id);
+        void current.ready.then(
+          (url) => URL.revokeObjectURL(url),
+          () => {},
+        );
+      }
+    },
+  };
 }
 export async function resolveImages(doc: import("@tiptap/core").JSONContent) {
-  const { ids, dimensions } = await import("./writer/assets");
+  const { ids } = await import("./writer/assets");
   const media = new Map<
     string,
     {
@@ -41,8 +75,7 @@ export async function resolveImages(doc: import("@tiptap/core").JSONContent) {
     }
   >();
   for (const id of ids(doc)) {
-    const bytes = new Uint8Array(await (await readImage(id)).arrayBuffer());
-    media.set(id, { bytes, ...dimensions(bytes) });
+    media.set(id, await checkedImage(id));
   }
   return media;
 }
