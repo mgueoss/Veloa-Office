@@ -269,3 +269,49 @@ test("C2 parágrafo misto e DOCX offline", async ({ page: p, context }) => {
   await p.keyboard.press("Control+z");
   await expect(imgs).toHaveCount(2);
 });
+
+test("D2 prévia offline mantém todas as células e imagens na coluna estreita", async ({
+  page: p,
+  context,
+}) => {
+  await p.goto("./");
+  await p.getByText("Disponível offline").waitFor({ timeout: 10000 });
+  await context.setOffline(true);
+  await p.getByLabel("Selecionar DOCX").setInputFiles("tests/d2.docx");
+  await p.getByText("Importar cópia").click();
+  await expect(p.locator(".tiptap tr")).toHaveCount(100);
+  await expect(p.getByText("Salvo neste dispositivo")).toBeVisible();
+  await p.reload();
+  await expect(p.locator(".tiptap tr")).toHaveCount(100);
+  await p.getByLabel("Imprimir ou salvar como PDF").click();
+  const sheets = p.locator(".sheet");
+  await expect(sheets.locator("image")).toHaveCount(2, { timeout: 12000 });
+  const texts = await sheets.allTextContents();
+  expect(texts.at(-1)).toContain("Resumo");
+  for (const text of texts.slice(0, -1))
+    expect(text.match(/Código/g)).toHaveLength(1);
+  expect(texts.join("").match(/P\d{4}/g)).toEqual(
+    Array.from({ length: 2000 }, (_, i) => "P" + String(i).padStart(4, "0")),
+  );
+  expect(texts.join("").match(/R\d{3}/g)).toHaveLength(99);
+  const mixed = sheets.filter({ hasText: "R049" });
+  const pics = await mixed.locator("image").evaluateAll((nodes) =>
+    nodes.map((n) => {
+      const { x, y, width, height } = (n as SVGImageElement).getBBox();
+      return { x, y, width, height };
+    }),
+  );
+  expect(pics).toHaveLength(2);
+  for (const pic of pics) {
+    expect(pic.x + pic.width).toBeLessThan(158);
+    expect(pic.width / pic.height).toBeCloseTo(2);
+  }
+  await p.setViewportSize({ width: 1440, height: 1500 });
+  await mixed.screenshot({ path: "test-results/d2-midia.png" });
+  await sheets
+    .filter({ hasText: "P0000" })
+    .screenshot({ path: "test-results/d2-longa.png" });
+  await sheets
+    .filter({ hasText: "S099" })
+    .screenshot({ path: "test-results/d2-final.png" });
+});

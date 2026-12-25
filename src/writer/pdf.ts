@@ -1,7 +1,7 @@
 import { encode } from "./assets";
 import { resolveImages } from "../storageImage";
 import type { JSONContent } from "@tiptap/core";
-import { getPage } from "./page";
+import { getPage, pageGeometry } from "./page";
 import pdf from "pdfmake/build/pdfmake";
 import fonts from "pdfmake/build/vfs_fonts";
 import type { Content, Alignment } from "pdfmake/interfaces";
@@ -37,56 +37,114 @@ function usesSerif(n: JSONContent): boolean {
     ) || !!n.content?.some(usesSerif)
   );
 }
-function widths(row: JSONContent) {
-  const values = (row.content ?? []).map((c) =>
+export class LayoutError extends Error {}
+
+function narrow(): never {
+  throw new LayoutError(
+    "Coluna estreita demais. Amplie a coluna, reduza o recuo ou use paisagem.",
+  );
+}
+
+// PDFMake 0.3.16: 4 pt padding per side, 1 pt rules shared by adjacent columns.
+function columnWidths(row: JSONContent, available: number) {
+  const weights = (row.content ?? []).map((c) =>
     Number(c.attrs?.colwidth?.[0] ?? 120),
   );
-  const sum = values.reduce((a, b) => a + b, 0);
-  return values.map((v) => (v / sum) * 100 + "%");
+  const sum = weights.reduce((a, b) => a + b, 0);
+  return weights.map((weight, i) => {
+    const outer = (available * weight) / sum;
+    if (!(outer >= 24)) narrow();
+    return (
+      outer - 9 - (i === 0 ? 0.5 : 0) - (i === weights.length - 1 ? 0.5 : 0)
+    );
+  });
 }
-type Picture = { id: string; width: number; height: number };
-function blocks(picture: (n: JSONContent) => Picture) {
-  return function block(node: JSONContent): Content {
+// Keep the image top below the preceding line with the embedded Roboto baseline.
+const imageLineHeight = 1.4;
+type Picture = {
+  id: string;
+  width: number;
+  height: number;
+  index: number;
+  repeated: boolean;
+};
+function blocks(
+  picture: (n: JSONContent, width: number, repeated: boolean) => Picture,
+) {
+  return function block(
+    node: JSONContent,
+    available: number,
+    repeated = false,
+  ): Content {
     const children = node.content ?? [];
     switch (node.type) {
       case "orderedList":
-        return { ol: children.map(block), start: node.attrs?.start ?? 1 };
-      case "bulletList":
-        return { ul: children.map(block) };
+      case "bulletList": {
+        const start = node.attrs?.start ?? 1;
+        // Upper bound for Roboto 12 pt decimal digits, separator and space.
+        const digits =
+          node.type === "orderedList"
+            ? String(start + children.length - 1).length
+            : 1;
+        const items = children.map((child) =>
+          block(child, available - 7 * (digits + 1), repeated),
+        );
+        return node.type === "orderedList"
+          ? { ol: items, start }
+          : { ul: items };
+      }
       case "listItem":
-        return { stack: children.map(block) };
-      case "table":
+        return {
+          stack: children.map((child) => block(child, available, repeated)),
+        };
+      case "table": {
+        const widths = columnWidths(children[0], available);
+        let headerRows = 0;
+        while (
+          children[headerRows]?.content?.every(
+            (cell) => cell.type === "tableHeader",
+          )
+        )
+          headerRows++;
         return {
           table: {
-            headerRows:
-              children[0]?.content?.[0]?.type === "tableHeader" ? 1 : 0,
+            headerRows,
+            keepWithHeaderRows: headerRows ? 1 : 0,
             dontBreakRows: false,
-            widths: widths(children[0]),
-            body: children.map((row) =>
-              (row.content ?? []).map((cell) => ({
-                stack: (cell.content ?? []).map(block),
+            widths,
+            body: children.map((row, i) =>
+              (row.content ?? []).map((cell, j) => ({
+                stack: (cell.content ?? []).map((child) =>
+                  block(child, widths[j], repeated || i < headerRows),
+                ),
               })),
             ),
           },
         };
+      }
       case "paragraph":
       case "heading": {
         const spacing = node.attrs?.spacing;
+        const room = available - (spacing?.indent ?? 0);
+        if (room < 12) narrow();
         const level = Number(node.attrs?.level ?? 0);
         return {
           text: children.length
-            ? children.map((run) => {
+            ? children.flatMap<Content>((run) => {
                 if (run.type === "inlineImage") {
-                  const box = picture(run);
-                  // Reserve one indivisible advance in the real line layout.
-                  return {
-                    text: "\u200b",
-                    characterSpacing: box.width,
-                    fontSize: box.height,
-                    lineHeight: 1.25,
-                    lineHeightMode: "css" as const,
-                    box,
-                  };
+                  const box = picture(run, room, repeated);
+                  // Allow a break before the indivisible image, even next to a word.
+                  return [
+                    { text: "\u200b", wordBreak: "break-all" as const },
+                    {
+                      text: "\u200b",
+                      characterSpacing: box.width,
+                      fontSize: box.height,
+                      lineHeight: imageLineHeight,
+                      lineHeightMode: "css" as const,
+                      box,
+                    },
+                  ];
                 }
                 const style = run.marks?.find(
                   (m) => m.type === "typography",
@@ -131,7 +189,7 @@ function blocks(picture: (n: JSONContent) => Picture) {
     }
   };
 }
-const pt = (mm: number) => (mm * 72) / 25.4;
+
 async function compose(
   doc: JSONContent,
   paper?: "A4" | "LETTER",
@@ -146,36 +204,52 @@ async function compose(
   }
   const p = getPage(doc.attrs?.page);
   const media = await resolveImages(doc);
-  const [short, long] = p.paper === "A4" ? [210, 297] : [215.9, 279.4];
-  const w = pt((p.landscape ? long : short) - p.left - p.right),
-    h = pt((p.landscape ? short : long) - p.top - p.bottom);
+  const {
+    width,
+    height,
+    left,
+    right,
+    top,
+    bottom,
+    contentWidth: w,
+    contentHeight: h,
+  } = pageGeometry(p, paper, landscape);
+  // Allow the 48-character field and page counter to wrap within the reserved band.
+  function band(text: string, space: number): Content {
+    const lines = text.length * 10 > w ? 2 : 1;
+    return {
+      // Imported single-line fields may still contain Unicode line separators.
+      text: text.replace(/[\u2028\u2029]/gu, " "),
+      alignment: "center",
+      fontSize: 9,
+      lineHeight: 12 / 9,
+      lineHeightMode: "css",
+      margin: [left, (space - lines * 12) / 2, right, 0],
+    };
+  }
   const images: Record<string, string> = {};
   for (const [id, m] of media)
     images[id] = "data:" + m.mime + ";base64," + encode(m.bytes);
   let expected = 0;
-  const block = blocks((n) => {
+  const block = blocks((n, room, repeated) => {
     const id = n.attrs!.assetId;
     const img = media.get(id);
     if (!img) throw Error("Imagem ausente.");
     const width = Math.min(
       n.attrs!.width * 0.75,
-      w - 2,
-      ((h - 12) * 0.75 * img.width) / img.height,
+      room - 2,
+      ((h - 12) * img.width) / (imageLineHeight * img.height),
     );
-    expected++;
-    return { id, width, height: (width * img.height) / img.width };
+    return {
+      id,
+      index: expected++,
+      repeated,
+      width,
+      height: (width * img.height) / img.width,
+    };
   });
   const content = (doc.content ?? []).map((n): Content => {
-    if (n.type === "table") {
-      const cols = n.content?.[0]?.content ?? [];
-      const weights = cols.map((c) => Number(c.attrs?.colwidth?.[0] ?? 120));
-      const sum = weights.reduce((a, b) => a + b, 0);
-      if (weights.some((x) => (x * w) / sum < 24))
-        throw Error(
-          "Coluna estreita demais. Ajuste a largura ou use paisagem.",
-        );
-    }
-    if (n.type !== "image") return block(n);
+    if (n.type !== "image") return block(n, w);
     return {
       image: n.attrs!.assetId,
       fit: [Math.min(w, n.attrs!.width * 0.75), h - 2],
@@ -184,40 +258,56 @@ async function compose(
   const output = pdf.createPdf(
     {
       images,
-      pageSize: paper ?? p.paper,
-      pageOrientation: (landscape ?? p.landscape) ? "landscape" : "portrait",
-      pageMargins: [pt(p.left), pt(p.top), pt(p.right), pt(p.bottom)],
+      pageSize: { width, height },
+      pageOrientation: width > height ? "landscape" : "portrait",
+      pageMargins: [left, top, right, bottom],
       defaultStyle: { lineHeight: 1.2 },
       content,
-      header: {
-        text: p.header,
-        alignment: "center",
-        fontSize: 9,
-        margin: [12, pt(p.top) / 2 - 6, 12, 0],
-      },
-      footer: (page, total) => ({
-        text: [p.footer, p.numbered ? page + " / " + total : ""]
-          .filter(Boolean)
-          .join("   "),
-        alignment: "center",
-        fontSize: 9,
-        margin: [12, pt(p.bottom) / 2 - 6, 12, 0],
-      }),
+      header: band(p.header, top),
+      footer: (page, total) =>
+        band(
+          [p.footer, p.numbered ? page + " / " + total : ""]
+            .filter(Boolean)
+            .join("   "),
+          bottom,
+        ),
     },
     { bufferPages: expected > 0 },
   );
+  const stream = (await output.getStream().catch((error: unknown) => {
+    if (
+      error instanceof Error &&
+      error.message.startsWith("Table header cannot fit")
+    )
+      throw new LayoutError(
+        "O cabeçalho da tabela não cabe na página. Reduza o conteúdo das linhas de cabeçalho.",
+      );
+    throw error;
+  })) as unknown as {
+    _pdfMakePages: RawSheet[];
+    switchToPage: (i: number) => void;
+    provideImage: (id: string) => unknown;
+    image: (
+      src: unknown,
+      x: number,
+      y: number,
+      options: { width: number; height: number },
+    ) => void;
+  };
+  const pages = stream._pdfMakePages;
+  if (
+    !pages?.length ||
+    pages.some((p) =>
+      p.items.some(
+        (i) => i.type !== "image" && i.type !== "line" && i.type !== "vector",
+      ),
+    )
+  )
+    throw new LayoutError(
+      "Plano de página incompatível. Revise os elementos do documento.",
+    );
   if (expected) {
-    const stream = (await output.getStream()) as unknown as {
-      _pdfMakePages: Sheet[];
-      switchToPage: (i: number) => void;
-      provideImage: (id: string) => unknown;
-      image: (
-        src: unknown,
-        x: number,
-        y: number,
-        options: { width: number; height: number },
-      ) => void;
-    };
+    const seen = new Uint32Array(expected);
     // Draw from the same resolved line positions consumed by the SVG preview.
     for (const [i, page] of stream._pdfMakePages.entries()) {
       stream.switchToPage(i);
@@ -226,21 +316,33 @@ async function compose(
         const line = entry.item;
         for (const t of line.inlines) {
           if (!t.box) continue;
+          const { index, repeated } = t.box;
+          if (seen[index] && (!repeated || seen[index] === i + 1))
+            throw Error("Imagem duplicada na paginação.");
+          seen[index] = i + 1;
           const { id, width, height } = t.box,
             x = line.x + t.x,
             y = line.y + line.getAscenderHeight() - height;
+          if (
+            x < left - 0.01 ||
+            x + width > left + w + 0.01 ||
+            y < top - 0.01 ||
+            y + height > top + h + 0.01
+          )
+            throw new LayoutError(
+              "Imagem fora da área útil. Reduza a imagem ou ajuste as margens.",
+            );
           stream.image(stream.provideImage(id), x, y, { width, height });
           page.items.push({
             type: "image",
             item: { image: id, x, y, _width: width, _height: height },
           });
-          expected--;
         }
       }
     }
-    if (expected !== 0) throw Error("Plano de imagens incompatível.");
+    if (seen.includes(0)) throw Error("Plano de imagens incompatível.");
   }
-  return { output, images };
+  return { output, images, pages };
 }
 export async function renderPdf(
   doc: JSONContent,
@@ -262,6 +364,7 @@ type Inline = {
   naturalHeight?: number;
   baseline?: number;
   justifyShift?: number;
+  leadingIndent?: number;
   color?: string;
   bold?: boolean;
   italics?: boolean;
@@ -284,6 +387,7 @@ type Item =
       item: {
         x: number;
         y: number;
+        leadingCut?: number;
         getHeight: () => number;
         getAscenderHeight: () => number;
         inlines: Inline[];
@@ -304,27 +408,14 @@ type Item =
         lineWidth: number;
       };
     };
-export type Sheet = {
+type RawSheet = {
   pageSize: { width: number; height: number };
   items: Item[];
 };
 
 export async function paginate(doc: JSONContent) {
-  const { output, images } = await compose(doc);
-  const stream = (await output.getStream()) as unknown as {
-    _pdfMakePages: Sheet[];
-  };
-  const pages = stream._pdfMakePages;
+  const { output, images, pages } = await compose(doc);
   await output.getBlob();
-  if (
-    !pages?.length ||
-    pages.some((p) =>
-      p.items.some(
-        (i) => i.type !== "image" && i.type !== "line" && i.type !== "vector",
-      ),
-    )
-  )
-    throw Error("Plano incompatível");
   for (const p of pages)
     for (const entry of p.items)
       if (entry.type === "image") {
@@ -346,8 +437,77 @@ export async function paginate(doc: JSONContent) {
           );
         }
   await Promise.all(Array.from(faces, (f) => document.fonts.load(f)));
-  return pages;
+  return pages.map(({ pageSize: { width, height }, items }) => ({
+    pageSize: { width, height },
+    items: items.map(project),
+  }));
 }
+
+// Only retain drawing primitives. PDFKit fonts refer back to the document stream.
+function project(entry: Item) {
+  if (entry.type === "vector") {
+    const { type, x, y, r1, r2, x1, x2, y1, y2, lineWidth } = entry.item;
+    return {
+      type: "vector" as const,
+      item: { type, x, y, r1, r2, x1, x2, y1, y2, lineWidth },
+    };
+  }
+  if (entry.type === "image") {
+    const { image, x, y, _width, _height, src } = entry.item;
+    return {
+      type: "image" as const,
+      item: { image, x, y, _width, _height, src },
+    };
+  }
+  const line = entry.item;
+  return {
+    type: "line" as const,
+    item: {
+      x: line.x,
+      y: line.y,
+      leadingCut: line.leadingCut,
+      height: line.getHeight(),
+      ascender: line.getAscenderHeight(),
+      inlines: line.inlines.map(
+        ({
+          x,
+          text,
+          width,
+          fontSize,
+          family,
+          font,
+          background,
+          naturalHeight,
+          baseline,
+          justifyShift,
+          leadingIndent,
+          color,
+          bold,
+          italics,
+          decoration,
+        }) => ({
+          x,
+          text,
+          width,
+          fontSize,
+          family,
+          ascender: font.ascender,
+          background,
+          naturalHeight,
+          baseline,
+          justifyShift,
+          leadingIndent,
+          color,
+          bold,
+          italics,
+          decoration,
+        }),
+      ),
+    },
+  };
+}
+export type Sheet = Awaited<ReturnType<typeof paginate>>[number];
+
 function faceName(t: Inline) {
   return t.font.name.startsWith("LiberationSerif")
     ? "Liberation Serif"

@@ -31,3 +31,31 @@ export const defaultPage: PageConfig = {
 };
 export const getPage = (value: unknown) =>
   pageSchema.parse(value ?? defaultPage);
+
+const pt = (mm: number) => (mm * 72) / 25.4;
+
+export function pageGeometry(
+  config: PageConfig,
+  paper = config.paper,
+  landscape = config.landscape,
+) {
+  const page = pageSchema.parse({ ...config, paper, landscape });
+  const [short, long] = page.paper === "A4" ? [210, 297] : [215.9, 279.4];
+  // Match PDFMake standard paper sizes to a hundredth of a point.
+  const width = Number(pt(landscape ? long : short).toFixed(2));
+  const height = Number(pt(landscape ? short : long).toFixed(2));
+  const left = pt(page.left),
+    right = pt(page.right);
+  const top = pt(page.top),
+    bottom = pt(page.bottom);
+  return {
+    width,
+    height,
+    left,
+    right,
+    top,
+    bottom,
+    contentWidth: width - left - right,
+    contentHeight: height - top - bottom,
+  };
+}

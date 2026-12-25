@@ -1065,7 +1065,7 @@ form select,
     flex-wrap: wrap;
   }
 }
-@media (max-width: 600px) {
+@media screen and (max-width: 600px) {
   .preview header {
     flex-wrap: wrap;
     gap: 6px;
